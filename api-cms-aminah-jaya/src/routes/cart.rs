@@ -32,8 +32,8 @@ pub async fn get_cart(
 
     let pool = &state.pool;
     let items: Vec<CartItem> = sqlx::query_as(
-        r#"SELECT 
-            ci.id, ci.customer_id, ci.product_id, ci.quantity, ci.created_at,
+        r#"SELECT
+            ci.id, ci.customer_id, ci.product_id, ci.quantity, ci.variant_label, ci.created_at,
             p.name AS product_name, p.price::FLOAT8 AS product_price, p.slug AS product_slug,
             p.weight_gram AS product_weight_gram,
             (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS product_thumbnail
@@ -61,13 +61,15 @@ pub async fn add_to_cart(
     };
 
     let pool = &state.pool;
-    
-    // Check if item already exists
+    let variant_label = payload.variant_label.clone().filter(|v| !v.trim().is_empty());
+
+    // Check if item already exists (same product AND same variant selection)
     let existing: Option<(Uuid, i32)> = sqlx::query_as(
-        "SELECT id, quantity FROM cart_items WHERE customer_id = $1 AND product_id = $2"
+        "SELECT id, quantity FROM cart_items WHERE customer_id = $1 AND product_id = $2 AND variant_label IS NOT DISTINCT FROM $3"
     )
     .bind(customer_id)
     .bind(payload.product_id)
+    .bind(&variant_label)
     .fetch_optional(pool)
     .await
     .unwrap_or(None);
@@ -80,17 +82,18 @@ pub async fn add_to_cart(
             .bind(id)
             .execute(pool)
             .await;
-        
+
         return (StatusCode::OK, Json(ApiResponse::success(serde_json::json!({ "id": id, "quantity": new_qty })))).into_response();
     }
 
     // Insert new item
     let result = sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO cart_items (customer_id, product_id, quantity) VALUES ($1, $2, $3) RETURNING id"
+        "INSERT INTO cart_items (customer_id, product_id, quantity, variant_label) VALUES ($1, $2, $3, $4) RETURNING id"
     )
     .bind(customer_id)
     .bind(payload.product_id)
     .bind(payload.quantity)
+    .bind(&variant_label)
     .fetch_one(pool)
     .await;
 

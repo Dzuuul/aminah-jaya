@@ -56,7 +56,13 @@ pub async fn list_products(
             p.dosage,
             p.discount_label,
             p.wa_message_template,
-            p.is_featured
+            p.is_featured,
+            p.product_type,
+            p.colors,
+            p.sizes,
+            p.bpom_number,
+            p.net_weight,
+            p.expiry_info
         FROM products p
         LEFT JOIN categories c ON c.id = p.category_id
         WHERE p.status != 'inactive'
@@ -97,7 +103,8 @@ pub async fn get_product(
                p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
                p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
                p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
-               p.wa_message_template, p.is_featured
+               p.wa_message_template, p.is_featured,
+               p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
         LEFT JOIN categories c ON c.id = p.category_id
         WHERE p.id = $1
@@ -140,7 +147,8 @@ pub async fn get_product_by_slug(
                p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
                p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
                p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
-               p.wa_message_template, p.is_featured
+               p.wa_message_template, p.is_featured,
+               p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
         LEFT JOIN categories c ON c.id = p.category_id
         WHERE p.slug = $1
@@ -185,7 +193,8 @@ pub async fn get_products_by_category_slug(
             p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
             p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
             p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
-            p.wa_message_template, p.is_featured
+            p.wa_message_template, p.is_featured,
+            p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
         LEFT JOIN categories c ON c.id = p.category_id
         WHERE c.slug = $1 AND p.status != 'inactive'
@@ -216,9 +225,10 @@ pub async fn create_product(
             name, category_id, price, price_compare, stock, sku, slug, weight_gram,
             description, subtitle, rating, reviews_count, sold_count, certifications,
             variants_chips, ingredients, how_to_use, story, macro_detail,
-            benefits, dosage, discount_label, wa_message_template, is_featured
+            benefits, dosage, discount_label, wa_message_template, is_featured,
+            product_type, colors, sizes, bpom_number, net_weight, expiry_info
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
            RETURNING id"#
     )
     .bind(&payload.name)
@@ -245,6 +255,12 @@ pub async fn create_product(
     .bind(&payload.discount_label)
     .bind(&payload.wa_message_template)
     .bind(payload.is_featured.unwrap_or(false))
+    .bind(payload.product_type.clone().unwrap_or_else(|| "general".to_string()))
+    .bind(&payload.colors)
+    .bind(serde_json::to_value(&payload.sizes).unwrap_or(serde_json::json!([])))
+    .bind(&payload.bpom_number)
+    .bind(&payload.net_weight)
+    .bind(&payload.expiry_info)
     .fetch_one(&mut *tx).await {
         Ok(id) => id,
         Err(e) => {
@@ -320,8 +336,14 @@ pub async fn update_product(
                wa_message_template = COALESCE($21, wa_message_template),
                slug        = COALESCE($22, slug),
                weight_gram = COALESCE($23, weight_gram),
-               is_featured = COALESCE($24, is_featured)
-           WHERE id = $25"#
+               is_featured = COALESCE($24, is_featured),
+               product_type = COALESCE($25, product_type),
+               colors      = COALESCE($26, colors),
+               sizes       = COALESCE($27, sizes),
+               bpom_number = COALESCE($28, bpom_number),
+               net_weight  = COALESCE($29, net_weight),
+               expiry_info = COALESCE($30, expiry_info)
+           WHERE id = $31"#
     )
     .bind(&payload.name)
     .bind(payload.category_id)
@@ -347,6 +369,12 @@ pub async fn update_product(
     .bind(&payload.slug)
     .bind(payload.weight_gram)
     .bind(payload.is_featured)
+    .bind(&payload.product_type)
+    .bind(&payload.colors)
+    .bind(payload.sizes.map(|s| serde_json::to_value(s).unwrap_or(serde_json::json!([]))))
+    .bind(&payload.bpom_number)
+    .bind(&payload.net_weight)
+    .bind(&payload.expiry_info)
     .bind(id)
     .execute(&mut *tx).await;
 

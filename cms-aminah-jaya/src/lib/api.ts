@@ -196,6 +196,13 @@ export interface ProductImage {
   sort_order: number;
 }
 
+export interface ProductColor {
+  name: string;
+  image_url: string;
+}
+
+export type ProductType = "fashion" | "food_beverage" | "general";
+
 export interface Product {
   id: string;
   name: string;
@@ -225,6 +232,12 @@ export interface Product {
   slug: string | null;
   weight_gram: number | null;
   is_featured: boolean;
+  product_type: ProductType;
+  colors: ProductColor[];
+  sizes: string[];
+  bpom_number: string | null;
+  net_weight: string | null;
+  expiry_info: string | null;
 }
 
 export interface CreateProductPayload {
@@ -252,6 +265,12 @@ export interface CreateProductPayload {
   slug?: string | null;
   weight_gram?: number | null;
   is_featured?: boolean;
+  product_type?: ProductType;
+  colors?: ProductColor[];
+  sizes?: string[];
+  bpom_number?: string | null;
+  net_weight?: string | null;
+  expiry_info?: string | null;
 }
 
 
@@ -407,6 +426,16 @@ export const deleteCategory = (id: string) =>
 
 // ── Orders ─────────────────────────────────────────────────────────────────
 
+export interface OrderItem {
+  id: string;
+  product_id: string;
+  product_name: string;
+  variant_label: string | null;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+}
+
 export interface Order {
   id: string;
   order_number: string;
@@ -416,6 +445,7 @@ export interface Order {
   status: string;
   payment_status: string;
   ordered_at: string;
+  items?: OrderItem[];
 }
 
 export const getOrders = (page = 1, limit = 10) => fetchApiPaginated<Order[]>(`/orders?page=${page}&limit=${limit}`);

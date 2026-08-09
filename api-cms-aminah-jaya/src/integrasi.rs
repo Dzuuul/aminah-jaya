@@ -17,6 +17,7 @@ impl std::error::Error for IntegrasiError {}
 #[derive(Clone)]
 pub struct IntegrasiClient {
     base_url: String,
+    webhook_secret: String,
     http: reqwest::Client,
 }
 
@@ -33,17 +34,30 @@ impl IntegrasiClient {
             });
         }
 
+        let webhook_secret = std::env::var("WEBHOOK_SECRET").unwrap_or_default();
+        if webhook_secret.trim().is_empty() {
+            return Err(IntegrasiError {
+                message: "WEBHOOK_SECRET belum dikonfigurasi — dibutuhkan untuk otentikasi ke api-integrasi".into(),
+            });
+        }
+
         Ok(Self {
             base_url,
+            webhook_secret,
             http: reqwest::Client::new(),
         })
     }
 
     pub fn is_configured() -> bool {
-        std::env::var("INTEGRASI_API_URL")
+        let has_url = std::env::var("INTEGRASI_API_URL")
             .ok()
             .map(|v| !v.trim().is_empty())
-            .unwrap_or(false)
+            .unwrap_or(false);
+        let has_secret = std::env::var("WEBHOOK_SECRET")
+            .ok()
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+        has_url && has_secret
     }
 
     pub async fn confirm_draft_order(&self, draft_id: &str) -> Result<Value, IntegrasiError> {
@@ -85,7 +99,10 @@ impl IntegrasiClient {
         body: Option<Value>,
     ) -> Result<Value, IntegrasiError> {
         let url = format!("{}{}", self.base_url, path);
-        let mut req = self.http.request(method, &url);
+        let mut req = self
+            .http
+            .request(method, &url)
+            .header("Authorization", format!("Bearer {}", self.webhook_secret));
 
         if let Some(payload) = body {
             req = req.json(&payload);

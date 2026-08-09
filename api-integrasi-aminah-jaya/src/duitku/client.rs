@@ -5,8 +5,8 @@ use crate::config::env::DuitkuConfig;
 
 use super::models::{
     DuitkuInquiryRequest, DuitkuInquiryResponse, DuitkuPaymentMethodRequest,
-    DuitkuPaymentMethodResponse, INQUIRY_PATH, GET_PAYMENT_METHOD_PATH,
-    generate_inquiry_signature, generate_payment_method_signature,
+    DuitkuPaymentMethodResponse, INQUIRY_PATH,
+    generate_inquiry_signature,
 };
 
 #[derive(Debug)]
@@ -30,7 +30,7 @@ pub struct DuitkuClient {
 impl DuitkuClient {
     pub fn new(config: DuitkuConfig) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http: crate::http_client::shared_client(),
             config,
         }
     }
@@ -82,15 +82,23 @@ impl DuitkuClient {
             INQUIRY_PATH
         );
 
-        tracing::info!("Mengirim request ke Duitku URL: {}", url);
-        let payload_json = serde_json::to_string(request).unwrap_or_default();
-        tracing::info!("Duitku Request Payload: {}", payload_json);
+        tracing::info!(
+            order_id = %request.merchant_order_id,
+            amount = request.payment_amount,
+            method = %request.payment_method,
+            "Mengirim inquiry ke Duitku: {}",
+            url
+        );
+        // Payload lengkap (berisi email/no. HP customer) hanya di-log di level debug,
+        // jangan di info — hindari PII bocor ke log produksi.
+        tracing::debug!("Duitku Request Payload: {}", serde_json::to_string(request).unwrap_or_default());
 
         let response = self.http.post(&url).json(request).send().await?;
 
         let status = response.status();
         let body = response.text().await?;
-        tracing::info!("Duitku Response HTTP {}: {}", status, body);
+        tracing::info!(order_id = %request.merchant_order_id, http_status = %status, "Respons Duitku diterima");
+        tracing::debug!("Duitku Response HTTP {}: {}", status, body);
 
         // Duitku selalu mengembalikan JSON bahkan saat HTTP error.
         // Coba parse dulu — jika berhasil, kembalikan struct response

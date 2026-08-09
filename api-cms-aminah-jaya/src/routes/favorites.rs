@@ -33,8 +33,8 @@ pub async fn get_favorites(
 
     let pool = &state.pool;
     let items: Vec<CustomerFavorite> = sqlx::query_as(
-        r#"SELECT 
-            cf.id, cf.customer_id, cf.product_id, cf.folder_name, cf.created_at,
+        r#"SELECT
+            cf.id, cf.customer_id, cf.product_id, cf.folder_name, cf.variant_label, cf.created_at,
             p.name AS product_name, p.price::FLOAT8 AS product_price, p.slug AS product_slug,
             (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS product_thumbnail
            FROM customer_favorites cf
@@ -67,14 +67,16 @@ pub async fn add_favorite(
     } else {
         folder_name.trim().to_string()
     };
+    let variant_label = payload.variant_label.clone().filter(|v| !v.trim().is_empty());
 
-    // Check if item already exists in this folder
+    // Check if item already exists in this folder (same product AND same variant selection)
     let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM customer_favorites WHERE customer_id = $1 AND product_id = $2 AND folder_name = $3"
+        "SELECT id FROM customer_favorites WHERE customer_id = $1 AND product_id = $2 AND folder_name = $3 AND variant_label IS NOT DISTINCT FROM $4"
     )
     .bind(customer_id)
     .bind(payload.product_id)
     .bind(&clean_folder)
+    .bind(&variant_label)
     .fetch_optional(pool)
     .await
     .unwrap_or(None);
@@ -85,11 +87,12 @@ pub async fn add_favorite(
 
     // Insert new item
     let result = sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO customer_favorites (customer_id, product_id, folder_name) VALUES ($1, $2, $3) RETURNING id"
+        "INSERT INTO customer_favorites (customer_id, product_id, folder_name, variant_label) VALUES ($1, $2, $3, $4) RETURNING id"
     )
     .bind(customer_id)
     .bind(payload.product_id)
     .bind(&clean_folder)
+    .bind(&variant_label)
     .fetch_one(pool)
     .await;
 

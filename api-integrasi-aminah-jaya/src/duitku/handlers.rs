@@ -27,10 +27,26 @@ pub async fn get_payment_methods_handler(
 ) -> impl IntoResponse {
     let client = DuitkuClient::new(config.duitku.clone());
     match client.get_payment_methods(query.amount).await {
-        Ok(response) => {
-            let fees = response.payment_fee.unwrap_or_default();
-            (StatusCode::OK, Json(ApiResponse::success(fees))).into_response()
-        }
+        Ok(response) => match response.payment_fee {
+            Some(fees) => (StatusCode::OK, Json(ApiResponse::success(fees))).into_response(),
+            None => {
+                // Duitku tidak mengembalikan payment_fee — anggap ini kegagalan upstream,
+                // jangan ditampilkan seolah sukses dengan daftar kosong.
+                warn!(
+                    response_code = %response.response_code,
+                    response_message = %response.response_message,
+                    "Duitku tidak mengembalikan payment_fee"
+                );
+                (
+                    StatusCode::BAD_GATEWAY,
+                    Json(ApiResponse::<()>::error(
+                        &format!("Gagal memuat metode pembayaran: {}", response.response_message),
+                        None,
+                    )),
+                )
+                    .into_response()
+            }
+        },
         Err(DuitkuClientError::Network(e)) => {
             error!("Koneksi ke Duitku gagal: {}", e);
             (
@@ -142,7 +158,7 @@ pub async fn duitku_callback_handler(
         &config.duitku.api_key,
     );
 
-    if payload.signature != expected_signature {
+    if !crate::security::constant_time_eq(payload.signature.as_bytes(), expected_signature.as_bytes()) {
         warn!(
             order_id = %payload.merchant_order_id,
             "Signature callback Duitku tidak valid"
@@ -150,45 +166,63 @@ pub async fn duitku_callback_handler(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    if payload.is_payment_success() {
-        info!(
-            order_id = %payload.merchant_order_id,
-            amount = %payload.amount,
-            reference = ?payload.reference,
-            payment_code = ?payload.payment_code,
-            "Pembayaran Duitku sukses — memanggil webhook CMS"
-        );
-        
-        let client = reqwest::Client::new();
-        let webhook_payload = serde_json::json!({
-            "order_number": payload.merchant_order_id,
-            "amount": payload.amount,
-        });
-
-        let webhook_url = format!("{}/api/webhook/duitku", config.cms_api_url);
-        match client.post(&webhook_url)
-            .header("Authorization", format!("Bearer {}", config.webhook_secret))
-            .json(&webhook_payload)
-            .send()
-            .await {
-                Ok(res) => {
-                    if res.status().is_success() {
-                        info!(order_id = %payload.merchant_order_id, "Berhasil update status di CMS");
-                    } else {
-                        warn!(order_id = %payload.merchant_order_id, status = %res.status(), "Gagal update status di CMS");
-                    }
-                }
-                Err(e) => {
-                    error!(order_id = %payload.merchant_order_id, error = %e, "Gagal memanggil webhook CMS");
-                }
-            }
-    } else {
+    if !payload.is_payment_success() {
         info!(
             order_id = %payload.merchant_order_id,
             result_code = %payload.result_code,
             "Callback Duitku diterima, pembayaran belum sukses"
         );
+        return (StatusCode::OK, "OK").into_response();
     }
 
-    (StatusCode::OK, "OK").into_response()
+    info!(
+        order_id = %payload.merchant_order_id,
+        reference = ?payload.reference,
+        payment_code = ?payload.payment_code,
+        "Pembayaran Duitku sukses — memanggil webhook CMS"
+    );
+
+    let client = crate::http_client::shared_client();
+    let webhook_payload = serde_json::json!({
+        "order_number": payload.merchant_order_id,
+        "amount": payload.amount,
+    });
+
+    let webhook_url = format!("{}/api/webhook/duitku", config.cms_api_url);
+    let webhook_result = client
+        .post(&webhook_url)
+        .header("Authorization", format!("Bearer {}", config.webhook_secret))
+        .json(&webhook_payload)
+        .send()
+        .await;
+
+    match webhook_result {
+        Ok(res) if res.status().is_success() => {
+            info!(order_id = %payload.merchant_order_id, "Berhasil update status di CMS");
+            (StatusCode::OK, "OK").into_response()
+        }
+        Ok(res) if res.status() == StatusCode::BAD_REQUEST || res.status() == StatusCode::NOT_FOUND => {
+            // Penolakan permanen dari CMS (nominal tidak cocok / order tidak ditemukan / order
+            // sudah bukan "unpaid"). Retry oleh Duitku tidak akan mengubah hasil ini, jadi tetap
+            // ack "OK" supaya Duitku berhenti mengirim ulang — tapi order SENGAJA TIDAK
+            // ditandai lunas di sisi CMS. Log keras karena ini butuh peninjauan manual.
+            let body = res.text().await.unwrap_or_default();
+            error!(
+                order_id = %payload.merchant_order_id,
+                cms_response = %body,
+                "CMS menolak permanen callback Duitku — order TIDAK ditandai lunas, perlu ditinjau manual"
+            );
+            (StatusCode::OK, "OK").into_response()
+        }
+        Ok(res) => {
+            // Kegagalan transient di sisi CMS (5xx dll) — jangan ack "OK" supaya Duitku retry
+            // callback ini nanti, daripada order pembayaran sukses tapi status tetap "unpaid".
+            warn!(order_id = %payload.merchant_order_id, status = %res.status(), "Gagal update status di CMS, minta Duitku retry");
+            (StatusCode::INTERNAL_SERVER_ERROR, "FAILED").into_response()
+        }
+        Err(e) => {
+            error!(order_id = %payload.merchant_order_id, error = %e, "Gagal memanggil webhook CMS, minta Duitku retry");
+            (StatusCode::INTERNAL_SERVER_ERROR, "FAILED").into_response()
+        }
+    }
 }

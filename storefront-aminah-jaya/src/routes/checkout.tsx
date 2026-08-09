@@ -1058,6 +1058,11 @@ export default function CheckoutPage() {
                                 <div class="checkout-item-small-name">
                                   {item.product_name}
                                 </div>
+                                <Show when={item.variant_label}>
+                                  <div class="checkout-item-small-variant">
+                                    Varian: {item.variant_label}
+                                  </div>
+                                </Show>
                                 <div class="checkout-item-small-price">
                                   {formatCurrency(item.product_price)}
                                 </div>

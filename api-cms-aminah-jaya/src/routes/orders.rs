@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use uuid::Uuid;
-use crate::models::{Order, UpdateOrderStatusPayload, ApiResponse, PaginationQuery, PaginationMeta};
+use crate::models::{Order, AdminOrderItem, UpdateOrderStatusPayload, ApiResponse, PaginationQuery, PaginationMeta};
 use crate::state::AppState;
 
 /// GET /api/orders
@@ -89,7 +89,23 @@ pub async fn get_order(
     .unwrap_or(None);
 
     match order {
-        Some(o) => (StatusCode::OK, Json(ApiResponse::success(serde_json::to_value(o).unwrap()))).into_response(),
+        Some(mut o) => {
+            let items: Vec<AdminOrderItem> = sqlx::query_as(
+                r#"SELECT
+                    id, product_id, product_name, variant_label, quantity,
+                    unit_price::FLOAT8 AS unit_price, subtotal::FLOAT8 AS subtotal
+                   FROM order_items
+                   WHERE order_id = $1
+                   ORDER BY created_at ASC"#
+            )
+            .bind(id)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+
+            o.items = items;
+            (StatusCode::OK, Json(ApiResponse::success(serde_json::to_value(o).unwrap()))).into_response()
+        },
         None => (StatusCode::NOT_FOUND, Json(ApiResponse::error("Order not found", None))).into_response(),
     }
 }

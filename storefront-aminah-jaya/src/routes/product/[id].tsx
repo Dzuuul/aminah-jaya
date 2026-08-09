@@ -14,6 +14,16 @@ if (typeof window !== "undefined") {
 
 type ProductCategory = "wellness" | "fashion" | "skincare" | "ibadah";
 
+// Flag eksplisit dari CMS (product_type) — beda dengan `ProductCategory` di atas
+// yang cuma mengatur label kosmetik section. Ini yang menentukan UI varian mana
+// yang dipakai (warna+ukuran vs chip varian datar) dan apakah panel BPOM tampil.
+type ProductType = "fashion" | "food_beverage" | "general";
+
+type ProductColor = {
+  name: string;
+  imageUrl: string;
+};
+
 type Ingredient = {
   name: string;
   desc: string;
@@ -50,6 +60,12 @@ type Product = {
   images: string[];
   certifications: string[];
   variants: string[];
+  productType: ProductType;
+  colors: ProductColor[];
+  sizes: string[];
+  bpomNumber?: string;
+  netWeight?: string;
+  expiryInfo?: string;
   desc: string;
   ingredients: Ingredient[];
   howToUse: HowTo[];
@@ -225,6 +241,15 @@ const fetchProductBySlug = async (slug: string): Promise<Product> => {
         : [],
     certifications: p.certifications || [],
     variants: p.variants_chips || [],
+    productType: (p.product_type || "general") as ProductType,
+    colors: (p.colors || []).map((c: any) => ({
+      name: c.name,
+      imageUrl: c.image_url,
+    })),
+    sizes: p.sizes || [],
+    bpomNumber: p.bpom_number || undefined,
+    netWeight: p.net_weight || undefined,
+    expiryInfo: p.expiry_info || undefined,
     desc: p.description || p.subtitle || "",
     ingredients: p.ingredients || [],
     howToUse: p.how_to_use || [],
@@ -256,8 +281,20 @@ const Breadcrumb = (props: { name: string }) => (
   </div>
 );
 
-const Gallery = (props: { images: string[]; certs: string[]; id: string }) => {
+const Gallery = (props: {
+  images: string[];
+  certs: string[];
+  id: string;
+  forcedImage?: () => string | undefined;
+}) => {
   const [activeImg, setActiveImg] = createSignal(props.images[0]);
+
+  // Saat warna dipilih di ProductInfo, paksa gambar utama ganti ke foto warna itu
+  createEffect(() => {
+    const forced = props.forcedImage?.();
+    if (forced) setActiveImg(forced);
+  });
+
   return (
     <div class="pd-gallery-wrap">
       <div class="pd-main-img" style={{ "view-transition-name": `product-img-${props.id}` }}>
@@ -302,13 +339,57 @@ import { refetchCartCount } from "~/lib/cart-store";
 const ProductInfo = (props: {
   product: Product;
   onAction: (msg: string) => void;
+  onColorChange?: (imageUrl: string | undefined) => void;
 }) => {
   const navigate = useNavigate();
   const config = () => getCategoryConfig(props.product.category);
 
+  // Fashion (produk dengan data warna/ukuran terstruktur) pakai selector warna+ukuran
+  // terpisah; produk lain (food_beverage/general, atau fashion lama tanpa data warna)
+  // tetap pakai chip varian datar seperti sebelumnya.
+  const useStructuredVariant = () =>
+    props.product.productType === "fashion" &&
+    (props.product.colors.length > 0 || props.product.sizes.length > 0);
+
   const [variant, setVariant] = createSignal(props.product.variants[0]);
+  const [selectedColor, setSelectedColor] = createSignal<
+    ProductColor | undefined
+  >(props.product.colors[0]);
+  const [selectedSize, setSelectedSize] = createSignal<string | undefined>(
+    props.product.sizes[0],
+  );
   const [qty, setQty] = createSignal(1);
   const [adding, setAdding] = createSignal(false);
+
+  const handleSelectColor = (color: ProductColor) => {
+    setSelectedColor(color);
+    props.onColorChange?.(color.imageUrl);
+  };
+
+  // Label varian yang dikirim ke keranjang/favorit/order — gabungan warna+ukuran
+  // untuk produk fashion, atau chip varian datar untuk produk lainnya.
+  const variantLabel = (): string | undefined => {
+    if (useStructuredVariant()) {
+      const parts = [selectedColor()?.name, selectedSize()].filter(
+        (v): v is string => !!v,
+      );
+      return parts.length > 0 ? parts.join(", ") : undefined;
+    }
+    return variant();
+  };
+
+  const validateVariantSelection = (): boolean => {
+    if (!useStructuredVariant()) return true;
+    if (props.product.colors.length > 0 && !selectedColor()) {
+      props.onAction("Pilih warna terlebih dahulu");
+      return false;
+    }
+    if (props.product.sizes.length > 0 && !selectedSize()) {
+      props.onAction("Pilih ukuran terlebih dahulu");
+      return false;
+    }
+    return true;
+  };
 
   // Favorites logic
   const [isFavorited, setIsFavorited] = createSignal(false);
@@ -342,6 +423,7 @@ const ProductInfo = (props: {
 
   onMount(() => {
     checkFavoriteStatus();
+    if (selectedColor()) props.onColorChange?.(selectedColor()!.imageUrl);
   });
 
   const handleFavoriteClick = async () => {
@@ -373,7 +455,8 @@ const ProductInfo = (props: {
         await removeFavoriteByProduct(props.product.id, folderName);
         props.onAction(`Dihapus dari folder "${folderName}"`);
       } else {
-        await addFavorite(props.product.id, folderName);
+        if (!validateVariantSelection()) return;
+        await addFavorite(props.product.id, folderName, variantLabel());
         props.onAction(`Ditambahkan ke folder "${folderName}"`);
       }
       await checkFavoriteStatus();
@@ -386,8 +469,9 @@ const ProductInfo = (props: {
     e.preventDefault();
     const name = newFolderName().trim();
     if (!name) return;
+    if (!validateVariantSelection()) return;
     try {
-      await addFavorite(props.product.id, name);
+      await addFavorite(props.product.id, name, variantLabel());
       props.onAction(`Ditambahkan ke folder baru "${name}"`);
       setNewFolderName("");
       await checkFavoriteStatus();
@@ -417,9 +501,10 @@ const ProductInfo = (props: {
 
   const handleAddToCart = async () => {
     if (!(await ensureLoggedIn())) return;
+    if (!validateVariantSelection()) return;
     setAdding(true);
     try {
-      await addToCart(props.product.id, qty());
+      await addToCart(props.product.id, qty(), variantLabel());
       await refetchCartCount();
       props.onAction(
         `${props.product.name} berhasil ditambahkan ke keranjang!`,
@@ -433,9 +518,10 @@ const ProductInfo = (props: {
 
   const handleBuyNow = async () => {
     if (!(await ensureLoggedIn())) return;
+    if (!validateVariantSelection()) return;
     setAdding(true);
     try {
-      await addToCart(props.product.id, qty());
+      await addToCart(props.product.id, qty(), variantLabel());
       await refetchCartCount();
       navigate("/checkout");
     } catch (e: any) {
@@ -496,20 +582,98 @@ const ProductInfo = (props: {
       </div>
 
       {/* Variant Selector */}
-      <Show when={props.product.variants.length > 0}>
-        <div class="field-block">
-          <span class="field-label">{config().variantLabel}</span>
-          <div class="chip-row">
-            <For each={props.product.variants}>
-              {(v) => (
-                <button
-                  class={`chip ${variant() === v ? "active" : ""}`}
-                  onClick={() => setVariant(v)}
-                >
-                  {v}
-                </button>
-              )}
-            </For>
+      <Show
+        when={useStructuredVariant()}
+        fallback={
+          <Show when={props.product.variants.length > 0}>
+            <div class="field-block">
+              <span class="field-label">{config().variantLabel}</span>
+              <div class="chip-row">
+                <For each={props.product.variants}>
+                  {(v) => (
+                    <button
+                      class={`chip ${variant() === v ? "active" : ""}`}
+                      onClick={() => setVariant(v)}
+                    >
+                      {v}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+        }
+      >
+        <Show when={props.product.colors.length > 0}>
+          <div class="field-block">
+            <span class="field-label">Pilih Warna{selectedColor() ? `: ${selectedColor()!.name}` : ""}</span>
+            <div class="chip-row color-swatch-row">
+              <For each={props.product.colors}>
+                {(color) => (
+                  <button
+                    type="button"
+                    class={`color-swatch ${selectedColor()?.name === color.name ? "active" : ""}`}
+                    title={color.name}
+                    onClick={() => handleSelectColor(color)}
+                  >
+                    <img src={color.imageUrl} alt={color.name} />
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={props.product.sizes.length > 0}>
+          <div class="field-block">
+            <span class="field-label">Pilih Ukuran</span>
+            <div class="chip-row">
+              <For each={props.product.sizes}>
+                {(size) => (
+                  <button
+                    type="button"
+                    class={`chip ${selectedSize() === size ? "active" : ""}`}
+                    onClick={() => setSelectedSize(size)}
+                  >
+                    {size}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </Show>
+
+      {/* Info Legalitas Produk (BPOM, netto, masa simpan) — khusus produk makanan/minuman */}
+      <Show
+        when={
+          props.product.productType === "food_beverage" &&
+          (props.product.bpomNumber ||
+            props.product.netWeight ||
+            props.product.expiryInfo)
+        }
+      >
+        <div class="field-block food-info-box">
+          <span class="field-label">Informasi Legalitas & Kemasan</span>
+          <div class="food-info-list">
+            <Show when={props.product.bpomNumber}>
+              <div class="food-info-row">
+                <span class="food-info-key">No. Registrasi BPOM</span>
+                <span class="food-info-val">{props.product.bpomNumber}</span>
+              </div>
+            </Show>
+            <Show when={props.product.netWeight}>
+              <div class="food-info-row">
+                <span class="food-info-key">Netto / Berat Bersih</span>
+                <span class="food-info-val">{props.product.netWeight}</span>
+              </div>
+            </Show>
+            <Show when={props.product.expiryInfo}>
+              <div class="food-info-row">
+                <span class="food-info-key">Masa Simpan</span>
+                <span class="food-info-val">{props.product.expiryInfo}</span>
+              </div>
+            </Show>
           </div>
         </div>
       </Show>
@@ -639,6 +803,9 @@ export default function ProductDetail() {
   const [activeTab, setActiveTab] = createSignal("desc");
   const [showToast, setShowToast] = createSignal(false);
   const [toastMsg, setToastMsg] = createSignal("");
+  const [colorOverrideImage, setColorOverrideImage] = createSignal<
+    string | undefined
+  >(undefined);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -789,8 +956,13 @@ export default function ProductDetail() {
                   images={product()!.images}
                   certs={product()!.certifications}
                   id={product()!.id}
+                  forcedImage={colorOverrideImage}
                 />
-                <ProductInfo product={product()!} onAction={triggerToast} />
+                <ProductInfo
+                  product={product()!}
+                  onAction={triggerToast}
+                  onColorChange={setColorOverrideImage}
+                />
               </div>
 
               {/* Tabs */}

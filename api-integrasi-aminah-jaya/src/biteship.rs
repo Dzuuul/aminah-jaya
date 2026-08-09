@@ -93,7 +93,7 @@ impl BiteshipClient {
                     .unwrap_or_else(|_| "081234567890".into()),
                 origin_area_id: std::env::var("BITESHIP_ORIGIN_AREA_ID").ok(),
             },
-            http: reqwest::Client::new(),
+            http: crate::http_client::shared_client(),
         })
     }
 

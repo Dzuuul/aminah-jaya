@@ -241,6 +241,7 @@ export interface CustomerFavorite {
   customer_id: string;
   product_id: string;
   folder_name: string;
+  variant_label?: string | null;
   created_at: string;
   product_name?: string;
   product_price?: number;
@@ -249,7 +250,7 @@ export interface CustomerFavorite {
 }
 
 export const getFavorites = () => fetchApi<CustomerFavorite[]>("/customer/favorites");
-export const addFavorite = (productId: string, folderName?: string) => fetchApi<any>("/customer/favorites", { method: "POST", body: JSON.stringify({ product_id: productId, folder_name: folderName }) });
+export const addFavorite = (productId: string, folderName?: string, variantLabel?: string) => fetchApi<any>("/customer/favorites", { method: "POST", body: JSON.stringify({ product_id: productId, folder_name: folderName, variant_label: variantLabel }) });
 export const removeFavorite = (id: string) => fetchApi<any>(`/customer/favorites/${id}`, { method: "DELETE" });
 export const removeFavoriteByProduct = (productId: string, folderName?: string) => {
   const query = folderName ? `?folder_name=${encodeURIComponent(folderName)}` : "";
@@ -263,6 +264,7 @@ export interface CartItem {
   id: string;
   product_id: string;
   quantity: number;
+  variant_label?: string | null;
   product_name: string;
   product_price: number;
   product_thumbnail: string | null;
@@ -271,7 +273,7 @@ export interface CartItem {
 }
 
 export const getCart = () => fetchApi<CartItem[]>("/cart");
-export const addToCart = (productId: string, quantity: number) => fetchApi<any>("/cart", { method: "POST", body: JSON.stringify({ product_id: productId, quantity }) });
+export const addToCart = (productId: string, quantity: number, variantLabel?: string) => fetchApi<any>("/cart", { method: "POST", body: JSON.stringify({ product_id: productId, quantity, variant_label: variantLabel }) });
 export const updateCartItem = (id: string, quantity: number) => fetchApi<any>(`/cart/${id}`, { method: "PATCH", body: JSON.stringify({ quantity }) });
 export const removeFromCart = (id: string) => fetchApi<any>(`/cart/${id}`, { method: "DELETE" });
 export const clearCart = () => fetchApi<any>("/cart", { method: "DELETE" });

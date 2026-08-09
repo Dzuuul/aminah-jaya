@@ -62,10 +62,14 @@ export default function Favorites() {
     }
   };
 
-  const handleAddToCart = async (productId: string, name: string) => {
+  const handleAddToCart = async (
+    productId: string,
+    name: string,
+    variantLabel?: string | null,
+  ) => {
     setAddingCart(productId);
     try {
-      await addToCart(productId, 1);
+      await addToCart(productId, 1, variantLabel || undefined);
       await refetchCartCount();
       triggerToast(`"${name}" berhasil ditambahkan ke keranjang belanja!`);
     } catch (e: any) {
@@ -161,18 +165,24 @@ export default function Favorites() {
                       <A href={`/product/${item.product_slug}`} style="font-family: 'Lora', serif; font-size: 1.25rem; font-weight: 700; color: var(--ink); text-decoration: none; margin-bottom: 8px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 3.5rem;">
                         {item.product_name}
                       </A>
-                      
+
+                      <Show when={item.variant_label}>
+                        <div style="font-size: 0.8rem; color: var(--muted); margin-bottom: 8px;">
+                          Varian: {item.variant_label}
+                        </div>
+                      </Show>
+
                       <div style="font-size: 1.15rem; font-weight: 800; color: var(--green-700); margin-bottom: 20px;">
                         {item.product_price ? formatCurrency(item.product_price) : "-"}
                       </div>
-                      
+
                       {/* Action buttons */}
                       <div style="display: flex; gap: 8px; margin-top: auto;">
                         <A href={`/product/${item.product_slug}`} style="flex: 1; text-align: center; border: 1px solid var(--border); color: var(--ink-light); padding: 12px; border-radius: 12px; font-weight: 700; text-decoration: none; font-size: 0.9rem; transition: background 0.2s;" onMouseEnter={(e) => e.currentTarget.style.background = 'var(--sand)'} onMouseLeave={(e) => e.currentTarget.style.background = 'none'}>
                           Detail
                         </A>
-                        <button 
-                          onClick={() => handleAddToCart(item.product_id, item.product_name || "Produk")}
+                        <button
+                          onClick={() => handleAddToCart(item.product_id, item.product_name || "Produk", item.variant_label)}
                           disabled={addingCart() === item.product_id}
                           style="flex: 1.5; background: var(--green-700); color: white; border: none; padding: 12px; border-radius: 12px; font-weight: 700; font-size: 0.9rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background 0.2s;"
                           onMouseEnter={(e) => e.currentTarget.style.background = 'var(--green-800)'}

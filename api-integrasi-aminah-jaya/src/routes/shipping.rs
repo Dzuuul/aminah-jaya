@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use axum::{
-    extract::{Path, Query},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     Json,
 };
@@ -13,8 +15,39 @@ use crate::{
         build_synthetic_items_for_weight, cart_total_weight_gram, default_couriers_list,
         normalize_pricing_options, weight_kg_bucket, BiteshipClient, RateCartItem,
     },
+    config::env::Config,
     models::response::ApiResponse,
 };
+
+/// Endpoint yang membuat/mengonfirmasi order Biteship SUNGGUHAN (berbayar) atau membaca detail
+/// order — ini hanya boleh dipanggil server-ke-server oleh api-cms, bukan langsung dari browser.
+/// Verifikasi header `Authorization: Bearer {WEBHOOK_SECRET}` (secret sama yang dipakai untuk
+/// arah webhook Duitku) sebelum diteruskan ke Biteship.
+fn require_internal_caller(
+    headers: &HeaderMap,
+    config: &Config,
+) -> Result<(), (StatusCode, Json<ApiResponse<()>>)> {
+    let provided = match headers.get("Authorization").and_then(|h| h.to_str().ok()) {
+        Some(h) if h.starts_with("Bearer ") => &h[7..],
+        _ => {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(ApiResponse::error("Unauthorized", None)),
+            ))
+        }
+    };
+
+    if config.webhook_secret.is_empty()
+        || !crate::security::constant_time_eq(provided.as_bytes(), config.webhook_secret.as_bytes())
+    {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(ApiResponse::error("Unauthorized", None)),
+        ));
+    }
+
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 pub struct MapsAreasQuery {
@@ -286,7 +319,15 @@ pub async fn get_draft_order_rates(Path(draft_id): Path<String>) -> impl IntoRes
     }
 }
 
-pub async fn confirm_draft_order(Path(draft_id): Path<String>) -> impl IntoResponse {
+pub async fn confirm_draft_order(
+    State(config): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(draft_id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(e) = require_internal_caller(&headers, &config) {
+        return e.into_response();
+    }
+
     let client = match biteship_client() {
         Ok(c) => c,
         Err(e) => return e.into_response(),
@@ -302,7 +343,15 @@ pub async fn confirm_draft_order(Path(draft_id): Path<String>) -> impl IntoRespo
     }
 }
 
-pub async fn create_biteship_order(Json(mut body): Json<Value>) -> impl IntoResponse {
+pub async fn create_biteship_order(
+    State(config): State<Arc<Config>>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> impl IntoResponse {
+    if let Err(e) = require_internal_caller(&headers, &config) {
+        return e.into_response();
+    }
+
     let client = match biteship_client() {
         Ok(c) => c,
         Err(e) => return e.into_response(),
@@ -351,7 +400,15 @@ pub async fn create_biteship_order(Json(mut body): Json<Value>) -> impl IntoResp
     }
 }
 
-pub async fn get_biteship_order(Path(order_id): Path<String>) -> impl IntoResponse {
+pub async fn get_biteship_order(
+    State(config): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(order_id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(e) = require_internal_caller(&headers, &config) {
+        return e.into_response();
+    }
+
     let client = match biteship_client() {
         Ok(c) => c,
         Err(e) => return e.into_response(),
@@ -367,7 +424,15 @@ pub async fn get_biteship_order(Path(order_id): Path<String>) -> impl IntoRespon
     }
 }
 
-pub async fn get_biteship_tracking(Path(tracking_id): Path<String>) -> impl IntoResponse {
+pub async fn get_biteship_tracking(
+    State(config): State<Arc<Config>>,
+    headers: HeaderMap,
+    Path(tracking_id): Path<String>,
+) -> impl IntoResponse {
+    if let Err(e) = require_internal_caller(&headers, &config) {
+        return e.into_response();
+    }
+
     let client = match biteship_client() {
         Ok(c) => c,
         Err(e) => return e.into_response(),

@@ -1038,6 +1038,11 @@ export default function Profile() {
                                   >
                                     {fav.product_name || "Produk"}
                                   </A>
+                                  <Show when={fav.variant_label}>
+                                    <div class="wishlist-card-variant">
+                                      Varian: {fav.variant_label}
+                                    </div>
+                                  </Show>
                                   <div class="wishlist-card-price">
                                     {fav.product_price != null
                                       ? formatCurrency(

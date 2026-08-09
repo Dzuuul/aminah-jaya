@@ -3,7 +3,7 @@ import { Plus, Trash2, Loader2, Image as ImageIcon, X, Zap } from "lucide-solid"
 import Button from "./ui/Button";
 import ConfirmModal from "./ConfirmModal";
 import { toast } from "../lib/toast";
-import { getCategories, uploadFile, createProduct, updateProduct, Product, ProductImage } from "../lib/api";
+import { getCategories, uploadFile, createProduct, updateProduct, Product, ProductImage, ProductColor } from "../lib/api";
 import { useNavigate } from "@solidjs/router";
 
 interface ProductFormProps {
@@ -44,6 +44,12 @@ export default function ProductForm(props: ProductFormProps) {
     slug: "",
     weight_gram: 0,
     is_featured: false,
+    product_type: "general" as "fashion" | "food_beverage" | "general",
+    colors: [] as ProductColor[],
+    sizes: [] as string[],
+    bpom_number: "",
+    net_weight: "",
+    expiry_info: "",
   };
 
 
@@ -87,6 +93,12 @@ export default function ProductForm(props: ProductFormProps) {
         discount_label: fullProduct.discount_label || "",
         wa_message_template: fullProduct.wa_message_template || "",
         is_featured: fullProduct.is_featured || false,
+        product_type: fullProduct.product_type || "general",
+        colors: fullProduct.colors || [],
+        sizes: fullProduct.sizes || [],
+        bpom_number: fullProduct.bpom_number || "",
+        net_weight: fullProduct.net_weight || "",
+        expiry_info: fullProduct.expiry_info || "",
       };
     }
     return JSON.parse(JSON.stringify(initialFormData));
@@ -108,6 +120,22 @@ export default function ProductForm(props: ProductFormProps) {
   const [uploadingStory, setUploadingStory] = createSignal(false);
   const [uploadingStoryMobile, setUploadingStoryMobile] = createSignal(false);
   const [uploadingMacro, setUploadingMacro] = createSignal(false);
+  const [uploadingColorAt, setUploadingColorAt] = createSignal<number | null>(null);
+
+  const handleColorImageUpload = async (file: File, index: number) => {
+    setUploadingColorAt(index);
+    try {
+      const url = await uploadFile(file);
+      const list = [...formData().colors];
+      list[index] = { ...list[index], image_url: url };
+      setFormData({ ...formData(), colors: list });
+      toast.success("Gambar warna berhasil diunggah");
+    } catch (err: any) {
+      toast.error("Gagal mengunggah gambar: " + err.message);
+    } finally {
+      setUploadingColorAt(null);
+    }
+  };
 
   const handleInlineUpload = async (file: File, keyPath: string[]) => {
     if (keyPath[0] === 'story') {
@@ -243,6 +271,14 @@ export default function ProductForm(props: ProductFormProps) {
                 <For each={categories()}>{c => <option value={c.id}>{c.name}</option>}</For>
               </select>
             </div>
+            <div class="form-group">
+              <label class="form-label">Tipe Produk</label>
+              <select class="form-input" value={formData().product_type} onChange={e => setFormData({ ...formData(), product_type: e.currentTarget.value })}>
+                <option value="general">Umum</option>
+                <option value="fashion">Pakaian / Fashion (Warna & Ukuran)</option>
+                <option value="food_beverage">Makanan & Minuman (BPOM, Netto, dll)</option>
+              </select>
+            </div>
             <div class="form-checkbox-group">
               <input type="checkbox" id="is_featured" class="form-checkbox" checked={formData().is_featured} onChange={e => setFormData({ ...formData(), is_featured: e.currentTarget.checked })} />
               <label for="is_featured" class="form-checkbox-label">Produk Unggulan (Tampil di Beranda)</label>
@@ -317,23 +353,92 @@ export default function ProductForm(props: ProductFormProps) {
             </div>
           </div>
 
-          <div class="form-section">
-            <label class="form-label">{
-              categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion')
-                ? "Pilihan Warna / Ukuran (Chips)"
-                : "Varian Rasa / Pilihan (Chips)"
-            }</label>
-            <div class="tag-input-wrap">
-              <For each={formData().variants_chips}>{(v, i) => (
-                <span class="tag-pill" style={{ background: "var(--color-green-500)", color: "white" }}>{v} <X size={12} onClick={() => removeFromList('variants_chips', i())} /></span>
-              )}</For>
-              <input type="text" class="tag-input" placeholder="Contoh: XL atau Emerald" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addToList('variants_chips', e.currentTarget.value); e.currentTarget.value = ""; } }} />
+          <Show
+            when={formData().product_type === 'fashion'}
+            fallback={
+              <>
+                <div class="form-section">
+                  <label class="form-label">{
+                    formData().product_type === 'food_beverage' ? "Varian Rasa (Chips)" : "Varian / Pilihan (Chips)"
+                  }</label>
+                  <div class="tag-input-wrap">
+                    <For each={formData().variants_chips}>{(v, i) => (
+                      <span class="tag-pill" style={{ background: "var(--color-green-500)", color: "white" }}>{v} <X size={12} onClick={() => removeFromList('variants_chips', i())} /></span>
+                    )}</For>
+                    <input type="text" class="tag-input" placeholder="Contoh: Original atau Cokelat" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addToList('variants_chips', e.currentTarget.value); e.currentTarget.value = ""; } }} />
+                  </div>
+                </div>
+
+                <Show when={formData().product_type === 'food_beverage'}>
+                  <div class="form-section">
+                    <label class="form-label">Informasi Legalitas & Kemasan (BPOM)</label>
+                    <div class="form-grid-3">
+                      <div class="form-group">
+                        <label class="form-label" style={{ "font-size": "0.85rem" }}>Nomor Registrasi BPOM</label>
+                        <input type="text" class="form-input" placeholder="Contoh: BPOM RI MD 123456789012" value={formData().bpom_number} onInput={e => setFormData({ ...formData(), bpom_number: e.currentTarget.value })} />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" style={{ "font-size": "0.85rem" }}>Netto / Berat Bersih</label>
+                        <input type="text" class="form-input" placeholder="Contoh: 250 ml atau 500 gram" value={formData().net_weight} onInput={e => setFormData({ ...formData(), net_weight: e.currentTarget.value })} />
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" style={{ "font-size": "0.85rem" }}>Masa Simpan / Kedaluwarsa</label>
+                        <input type="text" class="form-input" placeholder="Contoh: 12 bulan sejak produksi" value={formData().expiry_info} onInput={e => setFormData({ ...formData(), expiry_info: e.currentTarget.value })} />
+                      </div>
+                    </div>
+                  </div>
+                </Show>
+              </>
+            }
+          >
+            <div class="form-section">
+              <label class="form-label">Warna (dengan Gambar)</label>
+              <div class="list-editor">
+                <For each={formData().colors}>{(color, i) => (
+                  <div class="list-item-row" style={{ "align-items": "center" }}>
+                    <div style={{ width: "48px", height: "48px", "flex-shrink": 0, "border-radius": "8px", overflow: "hidden", border: "1px solid var(--color-border)", position: "relative", "background-color": "var(--color-bg)" }}>
+                      <Show when={color.image_url} fallback={<ImageIcon size={20} style={{ margin: "14px" }} />}>
+                        <img src={color.image_url} style={{ width: "100%", height: "100%", "object-fit": "cover" }} />
+                      </Show>
+                      <Show when={uploadingColorAt() === i()}>
+                        <div style={{ position: "absolute", inset: 0, "background-color": "rgba(255,255,255,0.7)", display: "flex", "align-items": "center", "justify-content": "center" }}>
+                          <Loader2 class="animate-spin" size={16} style={{ color: "var(--color-green-500)" }} />
+                        </div>
+                      </Show>
+                    </div>
+                    <input type="text" class="form-input" value={color.name} placeholder="Nama Warna, mis. Merah Marun" onInput={e => { const list = [...formData().colors]; list[i()] = { ...list[i()], name: e.currentTarget.value }; setFormData({ ...formData(), colors: list }); }} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ "font-size": "0.8rem", "max-width": "160px" }}
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        if (file) handleColorImageUpload(file, i());
+                      }}
+                    />
+                    <button type="button" class="remove-btn" onClick={() => removeFromList('colors', i())}><Trash2 size={16} /></button>
+                  </div>
+                )}</For>
+                <button type="button" class="add-row-btn" onClick={() => addToList('colors', { name: "", image_url: "" })}>
+                  <Plus size={16} /> Tambah Warna
+                </button>
+              </div>
             </div>
-          </div>
+
+            <div class="form-section">
+              <label class="form-label">Ukuran (Chips)</label>
+              <div class="tag-input-wrap">
+                <For each={formData().sizes}>{(s, i) => (
+                  <span class="tag-pill" style={{ background: "var(--color-green-500)", color: "white" }}>{s} <X size={12} onClick={() => removeFromList('sizes', i())} /></span>
+                )}</For>
+                <input type="text" class="tag-input" placeholder="Contoh: S, M, L, XL" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addToList('sizes', e.currentTarget.value); e.currentTarget.value = ""; } }} />
+              </div>
+            </div>
+          </Show>
 
           <div class="form-section">
             <label class="form-label">{
-              categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion')
+              formData().product_type === 'fashion'
                 ? "Material / Bahan"
                 : "Kandungan Utama (Ingredients)"
             }</label>
@@ -346,14 +451,14 @@ export default function ProductForm(props: ProductFormProps) {
                 </div>
               )}</For>
               <button type="button" class="add-row-btn" onClick={() => addToList('ingredients', { name: "", desc: "" })}>
-                <Plus size={16} /> {categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Tambah Material" : "Tambah Kandungan"}
+                <Plus size={16} /> {formData().product_type === 'fashion' ? "Tambah Material" : "Tambah Kandungan"}
               </button>
             </div>
           </div>
 
           <div class="form-section">
             <label class="form-label">{
-              categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion')
+              formData().product_type === 'fashion'
                 ? "Instruksi Perawatan"
                 : "Cara Pakai (Langkah)"
             }</label>
@@ -530,22 +635,22 @@ export default function ProductForm(props: ProductFormProps) {
 
           <div class="form-section">
             <label class="form-label">{
-              categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion')
+              formData().product_type === 'fashion'
                 ? "Panduan Ukuran / Size Chart (Table)"
                 : "Panduan Dosis (Table)"
             }</label>
             <div class="list-editor">
               <For each={formData().dosage}>{(row, i) => (
                 <div class="list-item-row" style={{ display: "grid", "grid-template-columns": "1fr 1fr 1fr 1fr auto" }}>
-                  <input type="text" class="form-input" value={row.goal} placeholder={categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Size (L, XL)" : "Tujuan"} onInput={e => { const list = [...formData().dosage]; list[i()].goal = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
-                  <input type="text" class="form-input" value={row.dose} placeholder={categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Lebar Dada" : "Dosis"} onInput={e => { const list = [...formData().dosage]; list[i()].dose = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
-                  <input type="text" class="form-input" value={row.duration} placeholder={categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Panjang" : "Durasi"} onInput={e => { const list = [...formData().dosage]; list[i()].duration = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
-                  <input type="text" class="form-input" value={row.time} placeholder={categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Keterangan" : "Waktu"} onInput={e => { const list = [...formData().dosage]; list[i()].time = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
+                  <input type="text" class="form-input" value={row.goal} placeholder={formData().product_type === 'fashion' ? "Size (L, XL)" : "Tujuan"} onInput={e => { const list = [...formData().dosage]; list[i()].goal = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
+                  <input type="text" class="form-input" value={row.dose} placeholder={formData().product_type === 'fashion' ? "Lebar Dada" : "Dosis"} onInput={e => { const list = [...formData().dosage]; list[i()].dose = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
+                  <input type="text" class="form-input" value={row.duration} placeholder={formData().product_type === 'fashion' ? "Panjang" : "Durasi"} onInput={e => { const list = [...formData().dosage]; list[i()].duration = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
+                  <input type="text" class="form-input" value={row.time} placeholder={formData().product_type === 'fashion' ? "Keterangan" : "Waktu"} onInput={e => { const list = [...formData().dosage]; list[i()].time = e.currentTarget.value; setFormData({ ...formData(), dosage: list }); }} />
                   <button type="button" class="remove-btn" onClick={() => removeFromList('dosage', i())}><Trash2 size={16} /></button>
                 </div>
               )}</For>
               <button type="button" class="add-row-btn" onClick={() => addToList('dosage', { goal: "", dose: "", duration: "", time: "" })}>
-                <Plus size={16} /> {categories()?.find(c => c.id === formData().category_id)?.name?.toLowerCase().includes('fashion') ? "Tambah Baris Ukuran" : "Tambah Baris Dosis"}
+                <Plus size={16} /> {formData().product_type === 'fashion' ? "Tambah Baris Ukuran" : "Tambah Baris Dosis"}
               </button>
             </div>
           </div>

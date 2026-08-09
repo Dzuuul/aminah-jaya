@@ -60,7 +60,15 @@ export default function Products() {
           </div>
           <div>
             <div style={{ "font-weight": "600", color: "var(--color-ink)" }}>{item.name}</div>
-            <div style={{ "font-size": "0.625rem", color: "var(--color-muted)" }}>{item.sku || "NO-SKU"}</div>
+            <div style={{ display: "flex", "align-items": "center", gap: "0.375rem" }}>
+              <div style={{ "font-size": "0.625rem", color: "var(--color-muted)" }}>{item.sku || "NO-SKU"}</div>
+              <Show when={item.product_type === 'fashion'}>
+                <span style={{ "font-size": "0.6rem", "font-weight": "700", padding: "0.0625rem 0.375rem", "border-radius": "0.5rem", background: "var(--color-blue-100, #dbeafe)", color: "var(--color-blue-700, #1d4ed8)" }}>Fashion</span>
+              </Show>
+              <Show when={item.product_type === 'food_beverage'}>
+                <span style={{ "font-size": "0.6rem", "font-weight": "700", padding: "0.0625rem 0.375rem", "border-radius": "0.5rem", background: "var(--color-orange-100, #ffedd5)", color: "var(--color-orange-700, #c2410c)" }}>Makanan & Minuman</span>
+              </Show>
+            </div>
           </div>
         </div>
       )

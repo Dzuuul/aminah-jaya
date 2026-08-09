@@ -624,6 +624,67 @@
   color: var(--white);
 }
 
+/* Color Swatches (varian warna dengan gambar) */
+.color-swatch-row {
+  margin-bottom: 24px;
+}
+
+.color-swatch {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--white);
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.color-swatch.active {
+  border-color: var(--green-500);
+  box-shadow: 0 0 0 2px var(--green-100);
+}
+
+/* Info Legalitas Produk (BPOM, netto, masa simpan) */
+.food-info-box {
+  padding: 16px;
+  background: var(--sand);
+  border-radius: 12px;
+  margin-bottom: 24px;
+}
+
+.food-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.food-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.food-info-key {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.food-info-val {
+  color: var(--ink);
+  font-weight: 700;
+  text-align: right;
+}
+
 .qty-row {
   display: flex;
   align-items: center;

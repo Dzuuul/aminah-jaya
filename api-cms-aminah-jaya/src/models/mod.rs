@@ -163,6 +163,12 @@ pub struct Product {
     pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: bool,
+    pub product_type: String,    // 'fashion' | 'food_beverage' | 'general'
+    pub colors: Option<Value>,   // fashion: [{"name":"Merah","image_url":"..."}]
+    pub sizes: Option<Value>,    // fashion: ["S","M","L"]
+    pub bpom_number: Option<String>,
+    pub net_weight: Option<String>,
+    pub expiry_info: Option<String>,
     #[sqlx(skip)]
     pub images: Vec<ProductImage>,     // Full gallery
 }
@@ -194,6 +200,12 @@ pub struct CreateProductPayload {
     pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: Option<bool>,
+    pub product_type: Option<String>,
+    pub colors: Option<Value>,
+    pub sizes: Option<Vec<String>>,
+    pub bpom_number: Option<String>,
+    pub net_weight: Option<String>,
+    pub expiry_info: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -223,6 +235,12 @@ pub struct UpdateProductPayload {
     pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: Option<bool>,
+    pub product_type: Option<String>,
+    pub colors: Option<Value>,
+    pub sizes: Option<Vec<String>>,
+    pub bpom_number: Option<String>,
+    pub net_weight: Option<String>,
+    pub expiry_info: Option<String>,
 }
 
 // ── Orders ─────────────────────────────────────────────────────────────────
@@ -232,11 +250,24 @@ pub struct Order {
     pub id: Uuid,
     pub order_number: String,
     pub customer_name: String,
-    pub product_name: String,   // first product name from order_items
+    pub product_name: String,   // first product name from order_items (dipakai di list/tabel)
     pub grand_total: Decimal,
     pub status: String,
     pub payment_status: String,
     pub ordered_at: DateTime<Utc>,
+    #[sqlx(skip)]
+    pub items: Vec<AdminOrderItem>,   // rincian lengkap per item, diisi manual di get_order
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow)]
+pub struct AdminOrderItem {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub product_name: String,
+    pub variant_label: Option<String>,
+    pub quantity: i32,
+    pub unit_price: f64,
+    pub subtotal: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -558,6 +589,7 @@ pub struct CartItem {
     pub customer_id: Uuid,
     pub product_id: Uuid,
     pub quantity: i32,
+    pub variant_label: Option<String>,
     pub created_at: DateTime<Utc>,
     // Joined fields
     #[sqlx(default)]
@@ -576,6 +608,7 @@ pub struct CartItem {
 pub struct AddToCartPayload {
     pub product_id: Uuid,
     pub quantity: i32,
+    pub variant_label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -591,6 +624,7 @@ pub struct CustomerFavorite {
     pub customer_id: Uuid,
     pub product_id: Uuid,
     pub folder_name: String,
+    pub variant_label: Option<String>,
     pub created_at: DateTime<Utc>,
     // Joined product fields
     #[sqlx(default)]
@@ -607,6 +641,7 @@ pub struct CustomerFavorite {
 pub struct AddFavoritePayload {
     pub product_id: Uuid,
     pub folder_name: Option<String>,
+    pub variant_label: Option<String>,
 }
 
 // ── Collections ────────────────────────────────────────────────────────────

@@ -503,8 +503,8 @@ pub async fn create_order(
 
     // 2. Fetch cart items
     let cart_items: Vec<CartItem> = match sqlx::query_as(
-        r#"SELECT 
-            ci.id, ci.customer_id, ci.product_id, ci.quantity, ci.created_at,
+        r#"SELECT
+            ci.id, ci.customer_id, ci.product_id, ci.quantity, ci.variant_label, ci.created_at,
             p.name AS product_name, p.price::FLOAT8 AS product_price, p.slug AS product_slug,
             p.weight_gram AS product_weight_gram,
             (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS product_thumbnail
@@ -753,13 +753,14 @@ pub async fn create_order(
         
         let insert_item_result = sqlx::query(
             r#"INSERT INTO order_items (
-                order_id, product_id, product_name, quantity, unit_price, subtotal
+                order_id, product_id, product_name, variant_label, quantity, unit_price, subtotal
                )
-               VALUES ($1, $2, $3, $4, $5, $6)"#
+               VALUES ($1, $2, $3, $4, $5, $6, $7)"#
         )
         .bind(order_id)
         .bind(item.product_id)
         .bind(&p_name)
+        .bind(&item.variant_label)
         .bind(item.quantity)
         .bind(price)
         .bind(subtotal)

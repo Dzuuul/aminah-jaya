@@ -1,10 +1,10 @@
-import { createResource, createSignal, Show } from "solid-js";
+import { createResource, createSignal, Show, For } from "solid-js";
 import { Eye, Loader2 } from "lucide-solid";
 import Layout from "../components/Layout";
 import DataTable, { Column, FilterDef } from "../components/DataTable";
 import Modal from "../components/Modal";
 import { toast } from "../lib/toast";
-import { getOrders, Order, formatCurrency, updateOrderStatus } from "../lib/api";
+import { getOrders, getOrder, Order, formatCurrency, updateOrderStatus } from "../lib/api";
 
 export default function Orders() {
   // Pagination states
@@ -21,10 +21,20 @@ export default function Orders() {
   const [selectedOrder, setSelectedOrder] = createSignal<Order | null>(null);
   const [isModalOpen, setIsModalOpen] = createSignal(false);
   const [isUpdating, setIsUpdating] = createSignal(false);
+  const [isLoadingDetail, setIsLoadingDetail] = createSignal(false);
 
-  const handleViewOrder = (order: Order) => {
+  const handleViewOrder = async (order: Order) => {
     setSelectedOrder(order);
     setIsModalOpen(true);
+    setIsLoadingDetail(true);
+    try {
+      const detail = await getOrder(order.id);
+      setSelectedOrder(detail);
+    } catch (err: any) {
+      toast.error(err.message || "Gagal memuat rincian pesanan");
+    } finally {
+      setIsLoadingDetail(false);
+    }
   };
 
   const handleStatusChange = async (newStatus: string) => {
@@ -196,8 +206,30 @@ export default function Orders() {
               {/* Items Section */}
               <div>
                 <div style={{ "font-size": "0.75rem", "font-weight": "700", color: "var(--color-muted)", "text-transform": "uppercase", "margin-bottom": "0.5rem" }}>Detail Produk</div>
-                <div style={{ padding: "1rem", "background-color": "var(--color-sand)", "border-radius": "0.75rem", border: "1px solid var(--color-border)" }}>
-                  <div style={{ "font-weight": "600", color: "var(--color-ink)" }}>{order().product_name}</div>
+                <div style={{ padding: "1rem", "background-color": "var(--color-sand)", "border-radius": "0.75rem", border: "1px solid var(--color-border)", display: "flex", "flex-direction": "column", gap: "0.75rem" }}>
+                  <Show
+                    when={!isLoadingDetail()}
+                    fallback={<div style={{ color: "var(--color-muted)", "font-size": "0.9rem" }}>Memuat rincian produk...</div>}
+                  >
+                    <Show
+                      when={order().items && order().items!.length > 0}
+                      fallback={<div style={{ "font-weight": "600", color: "var(--color-ink)" }}>{order().product_name}</div>}
+                    >
+                      <For each={order().items}>
+                        {(item) => (
+                          <div style={{ display: "flex", "justify-content": "space-between", "align-items": "flex-start", gap: "1rem" }}>
+                            <div>
+                              <div style={{ "font-weight": "600", color: "var(--color-ink)" }}>{item.quantity}x {item.product_name}</div>
+                              <Show when={item.variant_label}>
+                                <div style={{ "font-size": "0.8rem", color: "var(--color-muted)", "margin-top": "0.125rem" }}>Varian: {item.variant_label}</div>
+                              </Show>
+                            </div>
+                            <div style={{ "font-weight": "700", color: "var(--color-ink)", "white-space": "nowrap" }}>{formatCurrency(item.subtotal)}</div>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+                  </Show>
                 </div>
               </div>
 

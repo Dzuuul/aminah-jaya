@@ -75,6 +75,9 @@ export default function Cart() {
                         </div>
                         <div class="cart-item-details">
                           <A href={`/product/${item.product_slug}`} class="cart-item-name">{item.product_name}</A>
+                          <Show when={item.variant_label}>
+                            <div class="cart-item-variant">Varian: {item.variant_label}</div>
+                          </Show>
                           <div class="cart-item-price">{formatCurrency(item.product_price)}</div>
                           <div class="cart-item-actions-row">
                             <div class="cart-qty-ctrl">

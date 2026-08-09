@@ -483,6 +483,12 @@
   display: block;
 }
 
+.cart-item-variant {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
 .cart-item-price {
   font-size: 0.95rem;
   color: var(--green-700);
