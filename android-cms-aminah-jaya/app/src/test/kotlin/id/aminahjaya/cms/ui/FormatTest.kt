@@ -1,7 +1,10 @@
 package id.aminahjaya.cms.ui
 
+import id.aminahjaya.cms.data.Coupon
+import id.aminahjaya.cms.data.DiscountType
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
 import java.time.ZoneId
 
 class FormatTest {
@@ -54,5 +57,49 @@ class FormatTest {
         assertEquals(Tone.Bad, stockBadge(0).tone)
         assertEquals(Tone.Warn, stockBadge(15).tone)
         assertEquals(Tone.Good, stockBadge(16).tone)
+    }
+
+    private val now = Instant.parse("2026-12-11T10:00:00Z")
+    private val jakarta = ZoneId.of("Asia/Jakarta")
+
+    @Test
+    fun `schedule badge follows active flag and time window`() {
+        val hour = 3600L
+        assertEquals("Nonaktif", scheduleBadge(false, null, null, now).text)
+        assertEquals("Aktif", scheduleBadge(true, null, null, now).text)
+        assertEquals("Terjadwal", scheduleBadge(true, now.plusSeconds(hour), null, now).text)
+        assertEquals("Berakhir", scheduleBadge(true, null, now, now).text)
+        assertEquals("Aktif", scheduleBadge(true, now.minusSeconds(hour), now.plusSeconds(hour), now).text)
+    }
+
+    @Test
+    fun `coupon text and badge`() {
+        val coupon = Coupon(code = "HEMAT", discountValue = 12.5, maxDiscount = 20_000.0,
+            startAt = now.minusSeconds(60), endAt = now.plusSeconds(60), usageLimit = 5, usedCount = 5)
+        assertEquals("Diskon 12,5% · maks Rp 20.000", couponDiscount(coupon))
+        assertEquals("Potongan Rp 15.000", couponDiscount(coupon.copy(discountType = DiscountType.FIXED, discountValue = 15_000.0)))
+        assertEquals("Kuota habis", couponBadge(coupon, now).text)
+        assertEquals("Aktif", couponBadge(coupon.copy(usageLimit = null), now).text)
+        assertEquals("Nonaktif", couponBadge(coupon.copy(isActive = false), now).text)
+        assertEquals("Berakhir", couponBadge(coupon.copy(endAt = now), now).text)
+    }
+
+    @Test
+    fun `relative time in Indonesian`() {
+        assertEquals("Baru saja", relativeTime("2026-12-11T09:59:30Z", now, jakarta))
+        assertEquals("5 mnt lalu", relativeTime("2026-12-11T09:55:00Z", now, jakarta))
+        assertEquals("3 jam lalu", relativeTime("2026-12-11T07:00:00Z", now, jakarta))
+        assertEquals("Kemarin", relativeTime("2026-12-10T09:00:00Z", now, jakarta))
+        assertEquals("1 Des 2026", relativeTime("2026-12-01T09:00:00Z", now, jakarta))
+        assertEquals("bukan tanggal", relativeTime("bukan tanggal", now, jakarta))
+    }
+
+    @Test
+    fun `blog badge and whatsapp number`() {
+        assertEquals("Draf", blogBadge(false, null, now).text)
+        assertEquals("Terjadwal", blogBadge(true, "2026-12-12T00:00:00Z", now).text)
+        assertEquals("Terbit", blogBadge(true, "2026-12-01T00:00:00Z", now).text)
+        assertEquals("6281234567890", whatsappNumber("0812-3456-7890"))
+        assertEquals("6281234567890", whatsappNumber("+62 812 3456 7890"))
     }
 }

@@ -97,4 +97,33 @@ class ModelsTest {
         assertEquals(1, page.page)
         assertFalse(page.hasMore)
     }
+
+    @Test
+    fun `notification link to an order exposes the order id`() {
+        val id = "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+        val withLink = parseNotification(JSONObject("""{"id":7,"title":"Pesanan baru","message":"m","type":"order","is_read":false,"link":"/orders/$id","created_at":"2026-12-11T10:00:00Z"}"""))
+        assertEquals(id, withLink.orderId)
+        val without = parseNotification(JSONObject("""{"id":8,"title":"t","message":"m","type":"info","is_read":true,"link":null,"created_at":"2026-12-11T10:00:00Z"}"""))
+        assertNull(without.link)
+        assertNull(without.orderId)
+    }
+
+    @Test
+    fun `product payload makes a slug and sends a blank SKU as null`() {
+        val payload = productPayload(ProductDraft(name = "  Madu Hutan 500 g ", price = 85_000, sku = "  "))
+        assertEquals("madu-hutan-500-g", payload.getString("slug"))
+        assertEquals("Madu Hutan 500 g", payload.getString("name"))
+        assertTrue(payload.isNull("sku"))
+        assertTrue(payload.isNull("category_id"))
+        // Rich storefront content is never sent, so an update keeps it.
+        assertFalse(payload.has("ingredients"))
+        assertFalse(payload.has("benefits"))
+    }
+
+    @Test
+    fun `banner payload sends an empty link so an update can clear it`() {
+        val payload = bannerPayload(Banner(imageUrl = "https://example.com/b.jpg", linkUrl = "  "))
+        assertEquals("", payload.getString("link_url"))
+        assertTrue(payload.isNull("starts_at"))
+    }
 }

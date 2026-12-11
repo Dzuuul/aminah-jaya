@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import id.aminahjaya.cms.data.ApiException
 import id.aminahjaya.cms.data.Page
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -132,6 +134,33 @@ fun ErrorTile(message: String, onRetry: () -> Unit) {
 fun errorMessage(e: Exception): String =
     if (e is ApiException) e.message.orEmpty() else "Data dari server tidak terbaca."
 
+/**
+ * Runs a screen's writes (save, delete) one at a time in the app's scope, so leaving the screen does
+ * not cancel them. A failure becomes a snackbar message; [busy] disables the screen's buttons.
+ */
+class Task(private val scope: CoroutineScope, private val notify: (String) -> Unit) {
+    var busy by mutableStateOf(false)
+        private set
+
+    /** Shows [success] after [block] completes; [block] does the follow-up (refresh, navigate). */
+    fun run(success: String? = null, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                block()
+                success?.let(notify)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify(errorMessage(e))
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
     data class Ready<T>(val value: T) : Load<T>
@@ -142,14 +171,22 @@ sealed interface Load<out T> {
 class Loader<T>(private val fetch: suspend () -> T) {
     var state: Load<T> by mutableStateOf(Load.Loading)
         private set
+    var loading by mutableStateOf(false)
+        private set
+    val loaded: Boolean get() = state is Load.Ready
 
     suspend fun load() {
-        state = try {
-            Load.Ready(fetch())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Load.Failed(errorMessage(e))
+        loading = true
+        try {
+            state = try {
+                Load.Ready(fetch())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Load.Failed(errorMessage(e))
+            }
+        } finally {
+            loading = false
         }
     }
 }
@@ -206,13 +243,17 @@ class PagedLoader<T>(private val fetch: suspend (page: Int) -> Page<T>) {
 
 private val thumbnails = LruCache<String, ImageBitmap>(80)
 
-/** A small, cached thumbnail from a public URL (product images on R2). */
+/**
+ * A cached image from a public URL (images on R2), decoded at about [sizePx] on its short side:
+ * the default suits list thumbnails, banners need more.
+ */
 @Composable
-fun RemoteImage(url: String?, modifier: Modifier = Modifier) {
-    val bitmap by produceState(url?.let { thumbnails.get(it) }, url) {
+fun RemoteImage(url: String?, modifier: Modifier = Modifier, sizePx: Int = 192) {
+    val cacheKey = url?.let { "$sizePx|$it" }
+    val bitmap by produceState(cacheKey?.let { thumbnails.get(it) }, cacheKey) {
         if (url != null && value == null) {
-            value = withContext(Dispatchers.IO) { runCatching { loadThumbnail(url) }.getOrNull() }
-                ?.also { thumbnails.put(url, it) }
+            value = withContext(Dispatchers.IO) { runCatching { loadThumbnail(url, sizePx) }.getOrNull() }
+                ?.also { thumbnails.put(cacheKey, it) }
         }
     }
     Box(modifier.background(Palette.Surface2)) {
@@ -222,7 +263,7 @@ fun RemoteImage(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
-private fun loadThumbnail(url: String, targetPx: Int = 192): ImageBitmap? {
+private fun loadThumbnail(url: String, targetPx: Int): ImageBitmap? {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 15_000

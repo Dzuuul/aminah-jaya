@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         val session = Session(applicationContext)
-        val api = Api(session)
+        val api = Api(token = { session.token }, onSessionExpired = { session.end(Api.SESSION_ENDED) })
         setContent { CmsApp(session, api) }
     }
 }

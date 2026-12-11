@@ -13,7 +13,7 @@ Monorepo tanpa tooling workspace — setiap direktori adalah project berdiri sen
 | `cms-aminah-jaya` | SolidStart (SSR **off**) | 3001 | Dashboard admin |
 | `storefront-aminah-jaya` | SolidStart (SSR on) + SCSS | 3002 | Web toko untuk customer |
 | `landing-page-aminah-jaya` | SolidStart | 3003 | Landing page (multi-brand: index, `milkmee`, `waiteu`) |
-| `android-cms-aminah-jaya` | Kotlin + Jetpack Compose (Gradle) | — | Aplikasi Android admin (APK): dashboard, pesanan, harga/stok produk; memanggil api-cms production |
+| `android-cms-aminah-jaya` | Kotlin + Jetpack Compose (Gradle) | — | Aplikasi Android admin (APK): fitur CMS web versi HP (pesanan, produk + foto, pelanggan, notifikasi, pemasaran, konten, pengaturan); memanggil api-cms production |
 
 `package.json` di root hanya menampung dependency peta (leaflet/maplibre) — bukan workspace root.
 

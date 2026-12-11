@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,42 +40,53 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.aminahjaya.cms.data.OrderDetail
 import id.aminahjaya.cms.data.OrderSummary
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrdersTab(app: AppContext) {
+    val orders = app.stores.orders
+    LaunchedEffect(Unit) { if (!orders.loaded) orders.refresh() }
+    OrdersScreen(
+        orders = orders,
+        onRefresh = { app.scope.launch { orders.refresh() } },
+        onLoadMore = { app.scope.launch { orders.loadMore() } },
+        onOpenOrder = { app.open(Route.Order(it)) },
+    )
+}
+
 @Composable
 fun OrdersScreen(
-    orders: List<OrderSummary>,
-    loading: Boolean,
-    loaded: Boolean,
-    error: String?,
-    hasMore: Boolean,
+    orders: PagedLoader<OrderSummary>,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenOrder: (String) -> Unit,
 ) {
-    PullToRefreshBox(isRefreshing = loading && loaded, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item { ScreenHeader("Pesanan", "Tarik ke bawah untuk memuat ulang") }
-            if (!loaded && error == null) item { LoadingTile("Memuat pesanan…") }
-            if (loaded && orders.isEmpty()) item { Tile(Modifier.fillMaxWidth()) { Text("Belum ada pesanan.", color = Palette.Muted) } }
-            items(orders, key = { it.id }) { order -> OrderCard(order) { onOpenOrder(order.id) } }
-            error?.let { item { ErrorTile(it, if (loaded) onLoadMore else onRefresh) } }
-            if (hasMore && error == null) {
-                item {
-                    OutlinedButton(
-                        onClick = onLoadMore,
-                        enabled = !loading,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.OnCanvas),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (loading) "Memuat…" else "Muat lebih banyak") }
-                }
-            }
+    ListScaffold(refreshing = orders.loading && orders.loaded, onRefresh = onRefresh) {
+        item { ScreenHeader("Pesanan", "Terbaru di atas · tarik ke bawah untuk memuat ulang") }
+        pagedItems(orders, orders.items, key = { it.id }, empty = "Belum ada pesanan.", onRefresh = onRefresh, onLoadMore = onLoadMore) { order ->
+            OrderCard(order) { onOpenOrder(order.id) }
         }
     }
+}
+
+@Composable
+fun OrderRoute(app: AppContext, orderId: String) {
+    val detail = rememberLoader(orderId) { app.api.order(orderId) }
+    val task = app.rememberTask()
+    OrderDetailScreen(
+        detail = detail.state,
+        saving = task.busy,
+        onBack = app::back,
+        onRetry = { app.scope.launch { detail.load() } },
+        onChangeStatus = { status ->
+            task.run("Status pesanan diperbarui") {
+                app.api.updateOrderStatus(orderId, status)
+                app.stores.orders.update { if (it.id == orderId) it.copy(status = status) else it }
+                detail.load()
+                app.reload({ app.stores.recent.load() }, { app.stores.stats.load() })
+            }
+        },
+    )
 }
 
 @Composable
@@ -118,34 +130,34 @@ fun OrderDetailScreen(
 ) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
+    val order = (detail as? Load.Ready)?.value?.summary
+    // Once saved, the reloaded order carries the chosen status and the bar goes away.
+    val changed = order != null && chosen != null && chosen != order.status
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize(),
+    StackScreen(
+        title = "Detail Pesanan",
+        onBack = onBack,
+        busy = saving,
+        bottomBar = if (changed || saving) {
+            { SaveBar("Simpan Status", busy = saving) { confirming = true } }
+        } else {
+            null
+        },
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Palette.OnCanvas)
-                }
-                Text("Detail Pesanan", style = MaterialTheme.typography.titleLarge, color = Palette.OnCanvas)
-            }
-        }
         when (detail) {
             Load.Loading -> item { LoadingTile("Memuat pesanan…") }
             is Load.Failed -> item { ErrorTile(detail.message, onRetry) }
             is Load.Ready -> {
-                val order = detail.value.summary
-                val selected = chosen ?: order.status
+                val summary = detail.value.summary
+                val selected = chosen ?: summary.status
                 item {
                     Tile(Modifier.fillMaxWidth()) {
-                        Text(order.orderNumber, style = MaterialTheme.typography.titleLarge)
-                        Text(orderDate(order.orderedAt), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-                        Text(order.customerName, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusBadge(orderBadge(order.status, order.paymentStatus))
-                            order.paymentStatus?.let { StatusBadge(paymentBadge(it)) }
+                        Text(summary.orderNumber, style = MaterialTheme.typography.titleLarge)
+                        Text(orderDate(summary.orderedAt), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text(summary.customerName, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusBadge(orderBadge(summary.status, summary.paymentStatus))
+                            summary.paymentStatus?.let { StatusBadge(paymentBadge(it)) }
                         }
                     }
                 }
@@ -171,41 +183,20 @@ fun OrderDetailScreen(
                         HorizontalDivider(color = Palette.Inset, thickness = 2.dp)
                         Row {
                             Text("Total", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text(rupiah(order.grandTotal), style = MaterialTheme.typography.titleMedium)
+                            Text(rupiah(summary.grandTotal), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
                 item {
-                    Tile(Modifier.fillMaxWidth()) {
-                        Text("Ubah Status", style = MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ORDER_STATUSES.forEach { (value, label) ->
-                                FilterChip(
-                                    selected = selected == value,
-                                    onClick = { chosen = value },
-                                    label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Palette.Canvas,
-                                        selectedLabelColor = Palette.OnCanvas,
-                                    ),
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = { confirming = true },
-                            enabled = !saving && selected != order.status,
-                            colors = ButtonDefaults.buttonColors(containerColor = Palette.Canvas),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) { Text(if (saving) "Menyimpan…" else "Simpan Status") }
+                    Section("Ubah Status", hint = "Pilih status baru, lalu simpan di bawah.") {
+                        ChoiceChips(ORDER_STATUSES, selected, onSelect = { chosen = it })
                     }
                 }
             }
         }
     }
 
-    val ready = detail as? Load.Ready
-    if (confirming && ready != null) {
-        val order = ready.value.summary
+    if (confirming && order != null) {
         val selected = chosen ?: order.status
         val label = ORDER_STATUSES.firstOrNull { it.first == selected }?.second ?: selected
         AlertDialog(
@@ -215,7 +206,6 @@ fun OrderDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
-                    chosen = null
                     onChangeStatus(selected)
                 }) { Text("Ubah") }
             },
