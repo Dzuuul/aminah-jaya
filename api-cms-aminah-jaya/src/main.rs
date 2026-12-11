@@ -1,4 +1,5 @@
 use axum::{
+    middleware,
     routing::{delete, get, patch, post},
     Router,
 };
@@ -101,6 +102,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .expect("Failed to connect to the database");
 
+    if std::env::args().nth(1).as_deref() == Some("set-admin-password") {
+        let email = std::env::args()
+            .nth(2)
+            .ok_or("usage: api-cms-aminah-jaya set-admin-password <email> (password on stdin)")?;
+        return auth::set_admin_password_cli(&pool, &email).await;
+    }
+
     // Run database migrations automatically
     tracing::info!("⚙️ Running database migrations...");
     sqlx::migrate!("./migrations")
@@ -146,146 +154,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .allow_methods(Any)
         .allow_headers(Any);
 
-    let app = Router::new()
+    // Storefront, landing page and admin login. The customer routes check the customer token
+    // themselves and the Duitku webhook checks WEBHOOK_SECRET.
+    let public_routes = Router::new()
         // Auth
         .route("/api/auth/login", post(routes::auth::login))
         .route("/api/auth/me", get(routes::auth::get_me))
-        // Dashboard
-        .route("/api/dashboard/stats", get(routes::dashboard::get_stats))
-        .route(
-            "/api/dashboard/performance",
-            get(routes::dashboard::get_performance),
-        )
-        .route(
-            "/api/dashboard/recent-orders",
-            get(routes::dashboard::get_recent_orders),
-        )
-        // Products
-        .route(
-            "/api/products",
-            get(routes::products::list_products).post(routes::products::create_product),
-        )
-        .route(
-            "/api/products/:id",
-            get(routes::products::get_product)
-                .patch(routes::products::update_product)
-                .delete(routes::products::delete_product),
-        )
+        // Catalog
+        .route("/api/products", get(routes::products::list_products))
+        .route("/api/products/:id", get(routes::products::get_product))
         .route(
             "/api/products/slug/:slug",
             get(routes::products::get_product_by_slug),
         )
-        .route(
-            "/api/categories",
-            get(routes::products::list_categories).post(routes::products::create_category),
-        )
-        .route(
-            "/api/categories/:id",
-            patch(routes::products::update_category).delete(routes::products::delete_category),
-        )
+        .route("/api/categories", get(routes::products::list_categories))
         .route(
             "/api/categories/slug/:slug/products",
             get(routes::products::get_products_by_category_slug),
         )
-        // Collections
-        .route(
-            "/api/collections",
-            get(routes::collections::list_collections).post(routes::collections::create_collection),
-        )
-        .route(
-            "/api/collections/:id",
-            get(routes::collections::get_collection)
-                .patch(routes::collections::update_collection)
-                .delete(routes::collections::delete_collection),
-        )
-        // Upload
-        .route("/api/upload", post(routes::upload::upload_file))
-        // Orders
-        .route("/api/orders", get(routes::orders::list_orders))
-        .route("/api/orders/:id", get(routes::orders::get_order))
-        .route(
-            "/api/orders/:id/status",
-            patch(routes::orders::update_order_status),
-        )
-        // Flash Sales
-        .route(
-            "/api/flash-sales",
-            get(routes::flash_sales::list_flash_sales).post(routes::flash_sales::create_flash_sale),
-        )
+        .route("/api/collections", get(routes::collections::list_collections))
+        .route("/api/collections/:id", get(routes::collections::get_collection))
         .route(
             "/api/flash-sales/active",
             get(routes::flash_sales::get_active_flash_sale),
         )
-        .route(
-            "/api/flash-sales/:id",
-            get(routes::flash_sales::get_flash_sale).delete(routes::flash_sales::delete_flash_sale),
-        )
-        // Blogs
-        .route(
-            "/api/blogs",
-            get(routes::blogs::list_blogs).post(routes::blogs::create_blog),
-        )
+        // Content
+        .route("/api/blogs", get(routes::blogs::list_blogs))
         .route("/api/blogs/latest", get(routes::blogs::get_latest_blogs))
-        .route(
-            "/api/blogs/:id",
-            get(routes::blogs::get_blog).delete(routes::blogs::delete_blog),
-        )
-        // Banners
-        .route(
-            "/api/banners",
-            get(routes::banners::list_banners).post(routes::banners::create_banner),
-        )
-        .route("/api/banners/all", get(routes::banners::list_all_banners))
-        .route(
-            "/api/banners/:id",
-            patch(routes::banners::update_banner).delete(routes::banners::delete_banner),
-        )
-        // Coupons
-        .route(
-            "/api/coupons",
-            get(routes::coupons::list_coupons).post(routes::coupons::create_coupon),
-        )
+        .route("/api/blogs/:id", get(routes::blogs::get_blog))
+        .route("/api/banners", get(routes::banners::list_banners))
         .route(
             "/api/coupons/validate/:code",
             get(routes::coupons::validate_coupon),
         )
-        .route(
-            "/api/coupons/:id",
-            get(routes::coupons::get_coupon)
-                .patch(routes::coupons::update_coupon)
-                .delete(routes::coupons::delete_coupon),
-        )
-        // Customers
-        .route(
-            "/api/customers/stats",
-            get(routes::customers::get_customer_stats),
-        )
-        .route("/api/customers", get(routes::customers::list_customers))
-        .route("/api/customers/:id", get(routes::customers::get_customer))
-        // Settings
-        .route(
-            "/api/settings",
-            get(routes::settings::get_settings).patch(routes::settings::update_settings),
-        )
-        // Notifications
-        .route(
-            "/api/notifications",
-            get(routes::notifications::list_notifications),
-        )
-        .route(
-            "/api/notifications/unread-count",
-            get(routes::notifications::get_unread_count),
-        )
-        .route(
-            "/api/notifications/:id/read",
-            patch(routes::notifications::mark_as_read),
-        )
-        // Legal
         .route("/api/legal", get(routes::legal::list_legal_pages))
-        .route(
-            "/api/legal/:key",
-            get(routes::legal::get_legal_page).patch(routes::legal::update_legal_page),
-        )
+        .route("/api/legal/:key", get(routes::legal::get_legal_page))
         // Storefront Customer Auth
         .route(
             "/api/customer/register",
@@ -370,7 +273,109 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/webhook/duitku",
             post(routes::webhook::handle_duitku_webhook),
+        );
+
+    // CMS: every route needs the token of an active admin. A path may also be in
+    // `public_routes` with other methods; the routers merge per method.
+    let admin_routes = Router::new()
+        .route("/api/auth/password", patch(routes::auth::change_password))
+        // Dashboard
+        .route("/api/dashboard/stats", get(routes::dashboard::get_stats))
+        .route(
+            "/api/dashboard/performance",
+            get(routes::dashboard::get_performance),
         )
+        .route(
+            "/api/dashboard/recent-orders",
+            get(routes::dashboard::get_recent_orders),
+        )
+        // Catalog
+        .route("/api/products", post(routes::products::create_product))
+        .route(
+            "/api/products/:id",
+            patch(routes::products::update_product).delete(routes::products::delete_product),
+        )
+        .route("/api/categories", post(routes::products::create_category))
+        .route(
+            "/api/categories/:id",
+            patch(routes::products::update_category).delete(routes::products::delete_category),
+        )
+        .route("/api/collections", post(routes::collections::create_collection))
+        .route(
+            "/api/collections/:id",
+            patch(routes::collections::update_collection)
+                .delete(routes::collections::delete_collection),
+        )
+        .route("/api/upload", post(routes::upload::upload_file))
+        // Orders
+        .route("/api/orders", get(routes::orders::list_orders))
+        .route("/api/orders/:id", get(routes::orders::get_order))
+        .route(
+            "/api/orders/:id/status",
+            patch(routes::orders::update_order_status),
+        )
+        // Flash Sales
+        .route(
+            "/api/flash-sales",
+            get(routes::flash_sales::list_flash_sales).post(routes::flash_sales::create_flash_sale),
+        )
+        .route(
+            "/api/flash-sales/:id",
+            get(routes::flash_sales::get_flash_sale).delete(routes::flash_sales::delete_flash_sale),
+        )
+        // Content
+        .route("/api/blogs", post(routes::blogs::create_blog))
+        .route("/api/blogs/:id", delete(routes::blogs::delete_blog))
+        .route("/api/banners", post(routes::banners::create_banner))
+        .route("/api/banners/all", get(routes::banners::list_all_banners))
+        .route(
+            "/api/banners/:id",
+            patch(routes::banners::update_banner).delete(routes::banners::delete_banner),
+        )
+        .route("/api/legal/:key", patch(routes::legal::update_legal_page))
+        // Coupons
+        .route(
+            "/api/coupons",
+            get(routes::coupons::list_coupons).post(routes::coupons::create_coupon),
+        )
+        .route(
+            "/api/coupons/:id",
+            get(routes::coupons::get_coupon)
+                .patch(routes::coupons::update_coupon)
+                .delete(routes::coupons::delete_coupon),
+        )
+        // Customers
+        .route(
+            "/api/customers/stats",
+            get(routes::customers::get_customer_stats),
+        )
+        .route("/api/customers", get(routes::customers::list_customers))
+        .route("/api/customers/:id", get(routes::customers::get_customer))
+        // Settings
+        .route(
+            "/api/settings",
+            get(routes::settings::get_settings).patch(routes::settings::update_settings),
+        )
+        // Notifications
+        .route(
+            "/api/notifications",
+            get(routes::notifications::list_notifications),
+        )
+        .route(
+            "/api/notifications/unread-count",
+            get(routes::notifications::get_unread_count),
+        )
+        .route(
+            "/api/notifications/:id/read",
+            patch(routes::notifications::mark_as_read),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_admin,
+        ));
+
+    let app = public_routes
+        .merge(admin_routes)
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024))

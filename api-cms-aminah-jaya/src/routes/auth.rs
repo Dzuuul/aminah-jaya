@@ -1,6 +1,9 @@
-use axum::{Json, response::IntoResponse, http::{StatusCode, HeaderMap}, extract::State};
+use axum::{Extension, Json, response::IntoResponse, http::{StatusCode, HeaderMap}, extract::State};
 use crate::models::{LoginResponse, UserProfile, ApiResponse};
-use crate::auth::{create_jwt, verify_jwt};
+use crate::auth::{
+    create_jwt, hash_password, is_bcrypt_hash, verify_jwt, verify_password, AdminUser,
+    MIN_PASSWORD_LEN,
+};
 use crate::state::AppState;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -17,37 +20,109 @@ pub async fn login(
 ) -> impl IntoResponse {
     let pool = &state.pool;
 
-    // Verify user against database
-    let user_data: Option<(String, String, String, String)> = sqlx::query_as(
-        "SELECT id::TEXT, email, name, password_hash FROM users WHERE email = $1 LIMIT 1"
+    let user_data: Option<(String, String, String, String)> = match sqlx::query_as(
+        "SELECT id::TEXT, email, name, password_hash FROM users WHERE email = $1 AND is_active LIMIT 1"
     )
     .bind(&payload.email)
     .fetch_optional(pool)
     .await
-    .unwrap_or(None);
+    {
+        Ok(user) => user,
+        Err(e) => {
+            tracing::error!("❌ Database error during login: {:?}", e);
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Internal server error", None))).into_response();
+        }
+    };
 
-    if let Some((id, email, name, _hash)) = user_data {
-        // In a real app, use bcrypt/argon2 to verify password_hash
-        // For now, we'll allow 'password123' or the hash itself if it's the default seed
-        if payload.password == "password123" || payload.password == _hash {
-            match create_jwt(&id) {
-                Ok(token) => {
-                    let response = LoginResponse {
-                        token,
-                        user: UserProfile { 
-                            id: id.clone(), 
-                            email: email.clone(), 
-                            name: name.clone() 
-                        },
-                    };
-                    return (StatusCode::OK, Json(ApiResponse::success(response))).into_response();
-                }
-                Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Failed to create token", None))).into_response(),
-            }
+    let Some((id, email, name, stored)) = user_data else {
+        return (StatusCode::UNAUTHORIZED, Json(ApiResponse::error("Invalid credentials", None))).into_response();
+    };
+    if !verify_password(&payload.password, &stored) {
+        return (StatusCode::UNAUTHORIZED, Json(ApiResponse::error("Invalid credentials", None))).into_response();
+    }
+
+    // A password still stored as plain text is hashed now that we have it.
+    if !is_bcrypt_hash(&stored) {
+        let upgraded = match hash_password(&payload.password) {
+            Ok(hash) => sqlx::query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id::TEXT = $2")
+                .bind(hash)
+                .bind(&id)
+                .execute(pool)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(e) = upgraded {
+            tracing::error!("❌ Failed to hash legacy admin password: {}", e);
         }
     }
 
-    (StatusCode::UNAUTHORIZED, Json(ApiResponse::error("Invalid credentials", None))).into_response()
+    match create_jwt(&id) {
+        Ok(token) => {
+            let response = LoginResponse {
+                token,
+                user: UserProfile { id, email, name },
+            };
+            (StatusCode::OK, Json(ApiResponse::success(response))).into_response()
+        }
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Failed to create token", None))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ChangePasswordPayload {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    Extension(admin): Extension<AdminUser>,
+    Json(payload): Json<ChangePasswordPayload>,
+) -> impl IntoResponse {
+    let pool = &state.pool;
+
+    if payload.new_password.chars().count() < MIN_PASSWORD_LEN {
+        let message = format!("Password baru minimal {MIN_PASSWORD_LEN} karakter");
+        return (StatusCode::BAD_REQUEST, Json(ApiResponse::error(&message, None))).into_response();
+    }
+
+    let stored: String = match sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(admin.id)
+        .fetch_one(pool)
+        .await
+    {
+        Ok(hash) => hash,
+        Err(e) => {
+            tracing::error!("❌ Database error reading admin password: {:?}", e);
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Internal server error", None))).into_response();
+        }
+    };
+    // 400, not 401: the CMS logs the admin out on any 401.
+    if !verify_password(&payload.current_password, &stored) {
+        return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("Password saat ini salah", None))).into_response();
+    }
+
+    let hash = match hash_password(&payload.new_password) {
+        Ok(hash) => hash,
+        Err(e) => {
+            tracing::error!("❌ Failed to hash password: {:?}", e);
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Internal server error", None))).into_response();
+        }
+    };
+    match sqlx::query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2")
+        .bind(hash)
+        .bind(admin.id)
+        .execute(pool)
+        .await
+    {
+        Ok(_) => (StatusCode::OK, Json(ApiResponse::success(serde_json::json!({})))).into_response(),
+        Err(e) => {
+            tracing::error!("❌ Database error updating admin password: {:?}", e);
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Internal server error", None))).into_response()
+        }
+    }
 }
 
 pub async fn get_me(

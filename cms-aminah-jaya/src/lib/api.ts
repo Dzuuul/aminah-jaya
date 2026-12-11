@@ -51,14 +51,15 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
       updateToken(null);
     }
 
-    // Attempt to parse error message from JSON
+    // Prefer the API's own message; the body may not be JSON (e.g. a plain-text 400)
+    let message = `API Error: ${response.status} ${response.statusText}`;
     try {
       const errorData = await response.json();
-      throw new Error(errorData.message || `API Error: ${response.status} ${response.statusText}`);
-    } catch (e: any) {
-      if (e.message && e.message.startsWith("API Error")) throw e;
-      throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      if (errorData?.message) message = errorData.message;
+    } catch {
+      // keep the generic message
     }
+    throw new Error(message);
   }
 
   if (response.status === 204) {
@@ -153,6 +154,12 @@ export const login = async (email: string, password: string) => {
 };
 
 export const getUserProfile = () => fetchApi<UserProfile>("/auth/me");
+
+export const changePassword = (current_password: string, new_password: string) =>
+  fetchApi<void>("/auth/password", {
+    method: "PATCH",
+    body: JSON.stringify({ current_password, new_password })
+  });
 
 // ── Dashboard ──────────────────────────────────────────────────────────────
 

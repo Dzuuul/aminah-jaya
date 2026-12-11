@@ -9,25 +9,12 @@ use serde::Deserialize;
 use std::env;
 use std::str::FromStr;
 
-use crate::{models::ApiResponse, state::AppState};
+use crate::{auth::constant_time_eq, models::ApiResponse, state::AppState};
 
 #[derive(Debug, Deserialize)]
 pub struct DuitkuWebhookPayload {
     pub order_number: String,
     pub amount: String,
-}
-
-/// Bandingkan dua byte slice dalam waktu konstan — dipakai untuk membandingkan secret webhook
-/// supaya tidak bocor lewat timing attack.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff: u8 = 0;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 pub async fn handle_duitku_webhook(

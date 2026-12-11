@@ -6,6 +6,7 @@ import {
 } from "lucide-solid";
 import Layout from "../components/Layout";
 import { PageCard, InfoRow, ActivityItem } from "../components/ProfileComponents";
+import ChangePasswordCard from "../components/ChangePasswordCard";
 
 export default function Profile() {
   const [editing, setEditing] = createSignal(false);
@@ -128,6 +129,8 @@ export default function Profile() {
               <textarea rows={5} value={bio()} onInput={(e) => setBio(e.currentTarget.value)} class="login-input" style={{ resize: "none" }} />
             </Show>
           </PageCard>
+
+          <ChangePasswordCard />
         </div>
 
         {/* Right 3/5 */}

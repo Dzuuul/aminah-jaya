@@ -30,7 +30,11 @@ pub async fn upload_file(
                 }
             };
 
-            let extension = file_name.split('.').last().unwrap_or("bin");
+            // Only media the CMS uploads: files are served publicly from R2, so anything else
+            // (HTML, SVG) would let an upload run script under that domain.
+            let Some(extension) = media_extension(&content_type) else {
+                return (StatusCode::BAD_REQUEST, Json(ApiResponse::error("Tipe file tidak didukung. Unggah gambar atau video.", None))).into_response();
+            };
             let key = format!("products/{}.{}", Uuid::new_v4(), extension);
 
             let result = state.s3_client
@@ -60,5 +64,21 @@ pub async fn upload_file(
     match file_url {
         Some(url) => (StatusCode::OK, Json(ApiResponse::success(serde_json::json!({ "url": url })))).into_response(),
         None => (StatusCode::BAD_REQUEST, Json(ApiResponse::error("No file uploaded", None))).into_response(),
+    }
+}
+
+fn media_extension(content_type: &str) -> Option<&'static str> {
+    match content_type {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        "image/avif" => Some("avif"),
+        "image/heic" => Some("heic"),
+        "image/heif" => Some("heif"),
+        "video/mp4" => Some("mp4"),
+        "video/webm" => Some("webm"),
+        "video/quicktime" => Some("mov"),
+        _ => None,
     }
 }
