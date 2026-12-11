@@ -106,6 +106,13 @@ fun paymentBadge(paymentStatus: String): Badge = when (paymentStatus) {
     else -> Badge(paymentStatus, Tone.Neutral)
 }
 
+/** Same rule as api-cms `mark_order_paid`: not yet paid, and not cancelled or refunded. */
+fun canMarkPaid(status: String, paymentStatus: String?): Boolean =
+    paymentStatus != null && paymentStatus !in setOf("paid", "refunded") && status !in setOf("cancelled", "refunded")
+
+/** What the API does to the order status when it is marked paid. */
+fun statusAfterPayment(status: String): String = if (status == "pending" || status == "confirmed") "processing" else status
+
 /** Same thresholds as the API's computed product status (0 / ≤15). */
 fun stockBadge(stock: Int): Badge = when {
     stock <= 0 -> Badge("Habis", Tone.Bad)

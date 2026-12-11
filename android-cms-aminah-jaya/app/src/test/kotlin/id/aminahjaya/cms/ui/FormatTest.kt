@@ -102,4 +102,17 @@ class FormatTest {
         assertEquals("6281234567890", whatsappNumber("0812-3456-7890"))
         assertEquals("6281234567890", whatsappNumber("+62 812 3456 7890"))
     }
+
+    @Test
+    fun `mark paid follows the API rule`() {
+        assertEquals(true, canMarkPaid("pending", "unpaid"))
+        assertEquals(true, canMarkPaid("shipped", "failed"))
+        assertEquals(false, canMarkPaid("pending", "paid"))
+        assertEquals(false, canMarkPaid("cancelled", "unpaid"))
+        assertEquals(false, canMarkPaid("refunded", "unpaid"))
+        assertEquals(false, canMarkPaid("pending", null))
+        assertEquals("processing", statusAfterPayment("pending"))
+        assertEquals("processing", statusAfterPayment("confirmed"))
+        assertEquals("shipped", statusAfterPayment("shipped"))
+    }
 }

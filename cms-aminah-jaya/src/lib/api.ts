@@ -463,6 +463,10 @@ export const updateOrderStatus = (id: string, status: string) =>
     body: JSON.stringify({ status })
   });
 
+/** Manual payment confirmation: payment_status → paid, a waiting order moves to processing. */
+export const markOrderPaid = (id: string) =>
+  fetchApi<void>(`/orders/${id}/mark-paid`, { method: "PATCH" });
+
 // ── Customers ──────────────────────────────────────────────────────────────
 
 export interface Customer {

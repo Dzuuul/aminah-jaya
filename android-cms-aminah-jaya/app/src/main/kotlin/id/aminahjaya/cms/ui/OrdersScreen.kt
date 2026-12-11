@@ -2,8 +2,6 @@ package id.aminahjaya.cms.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,6 +76,16 @@ fun OrderRoute(app: AppContext, orderId: String) {
         saving = task.busy,
         onBack = app::back,
         onRetry = { app.scope.launch { detail.load() } },
+        onMarkPaid = {
+            task.run("Pesanan ditandai lunas") {
+                app.api.markOrderPaid(orderId)
+                app.stores.orders.update {
+                    if (it.id == orderId) it.copy(paymentStatus = "paid", status = statusAfterPayment(it.status)) else it
+                }
+                detail.load()
+                app.reload({ app.stores.recent.load() }, { app.stores.stats.load() })
+            }
+        },
         onChangeStatus = { status ->
             task.run("Status pesanan diperbarui") {
                 app.api.updateOrderStatus(orderId, status)
@@ -119,17 +127,18 @@ private fun OrderCard(order: OrderSummary, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrderDetailScreen(
     detail: Load<OrderDetail>,
     saving: Boolean,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onMarkPaid: () -> Unit,
     onChangeStatus: (String) -> Unit,
 ) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var confirmingPaid by rememberSaveable { mutableStateOf(false) }
     val order = (detail as? Load.Ready)?.value?.summary
     // Once saved, the reloaded order carries the chosen status and the bar goes away.
     val changed = order != null && chosen != null && chosen != order.status
@@ -155,9 +164,26 @@ fun OrderDetailScreen(
                         Text(summary.orderNumber, style = MaterialTheme.typography.titleLarge)
                         Text(orderDate(summary.orderedAt), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
                         Text(summary.customerName, fontWeight = FontWeight.SemiBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusBadge(orderBadge(summary.status, summary.paymentStatus))
-                            summary.paymentStatus?.let { StatusBadge(paymentBadge(it)) }
+                        StatusBadge(orderBadge(summary.status, summary.paymentStatus))
+                    }
+                }
+                summary.paymentStatus?.let { payment ->
+                    item {
+                        Section("Pembayaran") {
+                            StatusBadge(paymentBadge(payment))
+                            if (canMarkPaid(summary.status, payment)) {
+                                Text(
+                                    "Sudah menerima transfer atau bayar di tempat? Tandai lunas di sini.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Palette.Muted,
+                                )
+                                Button(
+                                    onClick = { confirmingPaid = true },
+                                    enabled = !saving,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Canvas, contentColor = Palette.OnCanvas),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                ) { Text("Tandai Dibayar") }
+                            }
                         }
                     }
                 }
@@ -194,6 +220,26 @@ fun OrderDetailScreen(
                 }
             }
         }
+    }
+
+    if (confirmingPaid && order != null) {
+        AlertDialog(
+            onDismissRequest = { confirmingPaid = false },
+            title = { Text("Tandai lunas?") },
+            text = {
+                Text(
+                    "Pastikan pembayaran ${order.orderNumber} sebesar ${rupiah(order.grandTotal)} sudah diterima." +
+                        if (statusAfterPayment(order.status) != order.status) " Pesanan akan pindah ke \"Diproses\"." else "",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingPaid = false
+                    onMarkPaid()
+                }) { Text("Tandai Dibayar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingPaid = false }) { Text("Batal") } },
+        )
     }
 
     if (confirming && order != null) {

@@ -59,6 +59,11 @@ class Api(
         request("PATCH", "/orders/$id/status", JSONObject().put("status", status))
     }
 
+    /** Manual payment confirmation: payment becomes paid, a waiting order moves to processing. */
+    suspend fun markOrderPaid(id: String) {
+        request("PATCH", "/orders/$id/mark-paid")
+    }
+
     // ── Catalog ──────────────────────────────────────────────────────────
 
     suspend fun products(page: Int, limit: Int = 50): Page<Product> =

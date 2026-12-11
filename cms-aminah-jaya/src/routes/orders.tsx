@@ -3,8 +3,55 @@ import { Eye, Loader2 } from "lucide-solid";
 import Layout from "../components/Layout";
 import DataTable, { Column, FilterDef } from "../components/DataTable";
 import Modal from "../components/Modal";
+import ConfirmModal from "../components/ConfirmModal";
 import { toast } from "../lib/toast";
-import { getOrders, getOrder, Order, formatCurrency, updateOrderStatus } from "../lib/api";
+import { getOrders, getOrder, Order, formatCurrency, updateOrderStatus, markOrderPaid } from "../lib/api";
+
+/** The values `orders.status` accepts (api-cms `update_order_status`), in workflow order. */
+const ORDER_STATUSES = [
+  { value: "pending", label: "Menunggu" },
+  { value: "confirmed", label: "Dikonfirmasi" },
+  { value: "processing", label: "Diproses" },
+  { value: "shipped", label: "Dikirim" },
+  { value: "delivered", label: "Diterima" },
+  { value: "cancelled", label: "Dibatalkan" },
+  { value: "refunded", label: "Dikembalikan" },
+];
+
+/** `orders.payment_status`, set by the Duitku webhook or by "Tandai Dibayar". */
+const PAYMENT_STATUSES = [
+  { value: "paid", label: "Lunas" },
+  { value: "unpaid", label: "Belum dibayar" },
+  { value: "pending", label: "Menunggu pembayaran" },
+  { value: "failed", label: "Gagal" },
+  { value: "refunded", label: "Dana dikembalikan" },
+];
+
+const statusBadge = (order: Pick<Order, "status" | "payment_status">) => {
+  if (order.status === "pending" && order.payment_status === "failed") return { text: "Gagal", color: "badge-red" };
+  const label = ORDER_STATUSES.find((s) => s.value === order.status)?.label ?? order.status;
+  switch (order.status) {
+    case "pending": return { text: label, color: "badge-orange" };
+    case "delivered": return { text: label, color: "badge-green" };
+    case "cancelled": return { text: label, color: "badge-red" };
+    case "refunded": return { text: label, color: "badge-gray" };
+    default: return { text: label, color: "badge-blue" };
+  }
+};
+
+const paymentBadge = (paymentStatus: string) => {
+  const text = PAYMENT_STATUSES.find((s) => s.value === paymentStatus)?.label ?? paymentStatus;
+  switch (paymentStatus) {
+    case "paid": return { text, color: "badge-green" };
+    case "failed": return { text, color: "badge-red" };
+    case "refunded": return { text, color: "badge-gray" };
+    default: return { text, color: "badge-orange" };
+  }
+};
+
+/** Same rule as api-cms `mark_order_paid`. */
+const canMarkPaid = (order: Pick<Order, "status" | "payment_status">) =>
+  !["paid", "refunded"].includes(order.payment_status) && !["cancelled", "refunded"].includes(order.status);
 
 export default function Orders() {
   // Pagination states
@@ -22,6 +69,7 @@ export default function Orders() {
   const [isModalOpen, setIsModalOpen] = createSignal(false);
   const [isUpdating, setIsUpdating] = createSignal(false);
   const [isLoadingDetail, setIsLoadingDetail] = createSignal(false);
+  const [confirmPaid, setConfirmPaid] = createSignal(false);
 
   const handleViewOrder = async (order: Order) => {
     setSelectedOrder(order);
@@ -50,6 +98,22 @@ export default function Orders() {
       setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
     } catch (err: any) {
       toast.error(err.message || "Gagal memperbarui status pesanan");
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleMarkPaid = async () => {
+    const order = selectedOrder();
+    if (!order) return;
+    setIsUpdating(true);
+    try {
+      await markOrderPaid(order.id);
+      toast.success(`Pesanan ${order.order_number} ditandai lunas`);
+      refetch();
+      setSelectedOrder(await getOrder(order.id));
+    } catch (err: any) {
+      toast.error(err.message || "Gagal menandai pesanan lunas");
     } finally {
       setIsUpdating(false);
     }
@@ -88,28 +152,14 @@ export default function Orders() {
       header: "Status",
       accessor: "status",
       render: (item) => {
-        const getLabel = () => {
-          if (item.status === 'pending') {
-            if (item.payment_status === 'expired') return { text: 'Kadaluarsa', color: 'badge-red' };
-            if (item.payment_status === 'failed') return { text: 'Gagal', color: 'badge-red' };
-          }
-          switch (item.status) {
-            case 'paid':
-              return { text: 'Dibayar', color: 'badge-green' };
-            case 'shipped':
-              return { text: 'Dikirim', color: 'badge-blue' };
-            case 'delivered':
-              return { text: 'Diterima', color: 'badge-green' };
-            case 'pending':
-              return { text: 'Menunggu', color: 'badge-orange' };
-            case 'cancelled':
-              return { text: 'Dibatalkan', color: 'badge-red' };
-            default:
-              return { text: item.status, color: 'badge-red' };
-          }
-        };
-        const { text, color } = getLabel();
-        return <span class={`badge ${color}`}>{text}</span>;
+        const status = statusBadge(item);
+        const payment = paymentBadge(item.payment_status);
+        return (
+          <div style={{ display: "flex", gap: "0.375rem", "flex-wrap": "wrap" }}>
+            <span class={`badge ${status.color}`}>{status.text}</span>
+            <span class={`badge ${payment.color}`}>{payment.text}</span>
+          </div>
+        );
       }
     },
     {
@@ -129,19 +179,8 @@ export default function Orders() {
   ];
 
   const filters: FilterDef[] = [
-    {
-      key: "status",
-      label: "Status",
-      options: [
-        { label: "Dibayar", value: "paid" },
-        { label: "Menunggu", value: "pending" },
-        { label: "Dikirim", value: "shipped" },
-        { label: "Diterima", value: "delivered" },
-        { label: "Dibatalkan", value: "cancelled" },
-        { label: "Kadaluarsa", value: "expired" },
-        { label: "Gagal", value: "failed" },
-      ]
-    }
+    { key: "status", label: "Status", options: ORDER_STATUSES },
+    { key: "payment_status", label: "Pembayaran", options: PAYMENT_STATUSES.filter((s) => s.value !== "refunded") },
   ];
 
   return (
@@ -235,27 +274,38 @@ export default function Orders() {
 
               <hr style={{ border: "none", "border-top": "1px solid var(--color-border)", margin: "0.5rem 0" }} />
 
+              {/* Payment */}
+              <div style={{ display: "flex", "flex-direction": "column", gap: "0.5rem" }}>
+                <div style={{ "font-size": "0.75rem", "font-weight": "700", color: "var(--color-muted)", "text-transform": "uppercase" }}>Pembayaran</div>
+                <div style={{ display: "flex", "align-items": "center", "justify-content": "space-between", gap: "1rem", "flex-wrap": "wrap" }}>
+                  {(() => {
+                    const payment = paymentBadge(order().payment_status);
+                    return <span class={`badge ${payment.color}`}>{payment.text}</span>;
+                  })()}
+                  <Show when={canMarkPaid(order())}>
+                    <button type="button" class="btn btn-primary" disabled={isUpdating()} onClick={() => setConfirmPaid(true)}>
+                      Tandai Dibayar
+                    </button>
+                  </Show>
+                </div>
+              </div>
+
               {/* Status Management */}
               <div style={{ display: "flex", "flex-direction": "column", gap: "0.5rem" }}>
-                <div style={{ "font-size": "0.75rem", "font-weight": "700", color: "var(--color-muted)", "text-transform": "uppercase" }}>Ubah Status Pesanan</div>
-                <div style={{ display: "flex", "align-items": "center", gap: "1rem", "margin-top": "0.25rem" }}>
-                  <div style={{ position: "relative", flex: 1 }}>
-                    <select
-                      class="pagination-size-select"
-                      style={{ width: "100%", padding: "0.75rem 1rem", "font-size": "0.95rem" }}
-                      value={order().status}
-                      disabled={isUpdating()}
-                      onChange={(e) => handleStatusChange(e.currentTarget.value)}
-                    >
-                      <option value="pending">Menunggu (Pending)</option>
-                      <option value="paid">Dibayar (Paid)</option>
-                      <option value="shipped">Dikirim (Shipped)</option>
-                      <option value="delivered">Diterima (Delivered)</option>
-                      <option value="cancelled">Dibatalkan (Cancelled)</option>
-                    </select>
-                  </div>
+                <label for="order-status" style={{ "font-size": "0.75rem", "font-weight": "700", color: "var(--color-muted)", "text-transform": "uppercase" }}>Ubah Status Pesanan</label>
+                <div style={{ display: "flex", "align-items": "center", gap: "1rem" }}>
+                  <select
+                    id="order-status"
+                    class="form-input"
+                    style={{ flex: 1 }}
+                    value={order().status}
+                    disabled={isUpdating()}
+                    onChange={(e) => handleStatusChange(e.currentTarget.value)}
+                  >
+                    <For each={ORDER_STATUSES}>{(s) => <option value={s.value}>{s.label}</option>}</For>
+                  </select>
                   <Show when={isUpdating()}>
-                    <div style={{ display: "flex", "align-items": "center", gap: "0.5rem", color: "var(--color-muted)" }}>
+                    <div style={{ display: "flex", "align-items": "center", gap: "0.5rem", color: "var(--color-muted)", "white-space": "nowrap" }}>
                       <Loader2 class="animate-spin" size={18} />
                       <span style={{ "font-size": "0.875rem" }}>Memperbarui...</span>
                     </div>
@@ -280,6 +330,16 @@ export default function Orders() {
           )}
         </Show>
       </Modal>
+
+      <ConfirmModal
+        isOpen={confirmPaid()}
+        onClose={() => setConfirmPaid(false)}
+        onConfirm={handleMarkPaid}
+        title="Tandai pesanan lunas?"
+        message={`Pastikan pembayaran ${selectedOrder()?.order_number ?? ""} sebesar ${formatCurrency(selectedOrder()?.grand_total ?? 0)} sudah diterima. Pesanan yang masih menunggu akan pindah ke "Diproses".`}
+        confirmText="Tandai Dibayar"
+        cancelText="Batal"
+      />
     </Layout>
   );
 }

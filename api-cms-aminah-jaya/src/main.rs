@@ -314,6 +314,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/orders/:id/status",
             patch(routes::orders::update_order_status),
         )
+        .route(
+            "/api/orders/:id/mark-paid",
+            patch(routes::orders::mark_order_paid),
+        )
         // Flash Sales
         .route(
             "/api/flash-sales",

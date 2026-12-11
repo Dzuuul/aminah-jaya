@@ -60,6 +60,20 @@ class ApiContractTest {
     }
 
     @Test
+    fun `an unpaid order can be marked paid once`() = runBlocking {
+        // Orders come from the storefront checkout; the test database needs one unpaid pending order.
+        val order = allOrders().firstOrNull { it.status == "pending" && it.paymentStatus == "unpaid" }
+        assumeTrue("no unpaid pending order in the test database", order != null)
+        api.markOrderPaid(order!!.id)
+        val after = api.order(order.id).summary
+        assertEquals("paid", after.paymentStatus)
+        assertEquals("processing", after.status)
+        assertEquals("Pesanan ini sudah lunas.", runCatching { api.markOrderPaid(order.id) }.exceptionOrNull()?.message)
+        val invalid = runCatching { api.updateOrderStatus(order.id, "paid") }.exceptionOrNull()?.message
+        assertTrue(invalid, invalid!!.startsWith("Status pesanan tidak valid"))
+    }
+
+    @Test
     fun `product lifecycle keeps every field the app edits`() = runBlocking {
         val categoryName = "Uji Kategori ${System.nanoTime()}"
         api.createCategory(categoryName, "dari tes", null, 3)
@@ -185,6 +199,16 @@ class ApiContractTest {
         api.changePassword(current, "Baru-12345")
         api.login(email, "Baru-12345")
         api.changePassword("Baru-12345", current)
+    }
+
+    private suspend fun allOrders(): List<OrderSummary> {
+        val all = mutableListOf<OrderSummary>()
+        var page = 1
+        do {
+            val result = api.orders(page++)
+            all += result.items
+        } while (result.hasMore)
+        return all
     }
 
     private suspend fun allProducts(): List<Product> {
