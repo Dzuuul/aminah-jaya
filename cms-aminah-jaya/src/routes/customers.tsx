@@ -93,15 +93,15 @@ export default function Customers() {
         </div>
       </div>
 
-      <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fit, minmax(240px, 1fr))", gap: "1rem", "margin-bottom": "1.5rem" }}>
-        <Show when={stats()} fallback={<div style={{ "grid-column": "1 / -1", padding: "1rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat statistik...</div>}>
-          <StatCard label="Total Kontak" value={stats()!.total_customers.toString()} icon={Users} color="#a855f7" bg="#faf5ff" />
-          <StatCard label="Aktif (30 Hari)" value={stats()!.active_customers.toString()} icon={ShoppingBag} color="#22c55e" bg="#f0fdf4" />
-          <StatCard label="Total Pendapatan" value={formatCurrency(stats()!.total_revenue)} icon={TrendingUp} color="#3b82f6" bg="#eff6ff" />
+      <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--gutter)" }}>
+        <Show when={stats()} fallback={<div class="tile tile-loading" style={{ "grid-column": "1 / -1" }}>Memuat statistik...</div>}>
+          <StatCard label="Total Kontak" value={stats()!.total_customers.toString()} icon={Users} />
+          <StatCard label="Aktif (30 Hari)" value={stats()!.active_customers.toString()} icon={ShoppingBag} />
+          <StatCard label="Total Pendapatan" value={formatCurrency(stats()!.total_revenue)} icon={TrendingUp} />
         </Show>
       </div>
 
-      <Show when={customers()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat pelanggan...</div>}>
+      <Show when={customers()} fallback={<div class="tile tile-loading">Memuat pelanggan...</div>}>
         <DataTable
           columns={columns}
           data={customers()!}

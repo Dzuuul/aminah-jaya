@@ -205,14 +205,12 @@ export default function BlogCreate() {
           }
         }
         .blog-form-card {
-          background-color: white;
-          border: 1px solid var(--color-border);
-          border-radius: 1.5rem;
-          padding: 2rem;
+          background-color: var(--color-surface);
+          border-radius: var(--radius-xl);
+          padding: var(--tile-pad);
           display: flex;
           flex-direction: column;
           gap: 1.5rem;
-          box-shadow: var(--shadow-sm);
         }
         .card-section-title {
           font-size: 1rem;

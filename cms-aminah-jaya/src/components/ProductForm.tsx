@@ -227,8 +227,8 @@ export default function ProductForm(props: ProductFormProps) {
   };
 
   return (
-    <div style={{ "background-color": "var(--color-bg-alt)", border: "1px solid var(--color-border)", "border-radius": "0.75rem", overflow: "hidden" }}>
-      <div style={{ display: "flex", "border-bottom": "1px solid var(--color-border)", padding: "0 1.5rem" }}>
+    <div class="tile" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
+      <div style={{ display: "flex", "flex-wrap": "wrap", "border-bottom": "1px solid var(--color-border)", padding: "0 1rem" }}>
         <button onClick={() => setActiveTab("general")} class={`tab-item ${activeTab() === 'general' ? 'active' : ''}`}>Umum</button>
         <button onClick={() => setActiveTab("visual")} class={`tab-item ${activeTab() === 'visual' ? 'active' : ''}`}>Halaman Produk</button>
         <button onClick={() => setActiveTab("detail")} class={`tab-item ${activeTab() === 'detail' ? 'active' : ''}`}>Detail & Kandungan</button>

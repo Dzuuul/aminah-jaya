@@ -15,13 +15,13 @@ export default function EditProduct() {
 
   return (
     <Layout title="Edit Produk" onBack={() => navigate("/products")}>
-      <div class="page-header" style={{ "margin-bottom": "1.5rem" }}>
+      <div class="page-header">
         <div>
           <h1 class="page-title">Edit Produk</h1>
           <p class="page-subtitle">Ubah informasi produk Anda di sini.</p>
         </div>
       </div>
-      <Show when={product()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat produk...</div>}>
+      <Show when={product()} fallback={<div class="tile tile-loading">Memuat produk...</div>}>
         <ProductForm initialData={product()!} />
       </Show>
     </Layout>

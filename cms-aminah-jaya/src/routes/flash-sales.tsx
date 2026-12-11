@@ -126,7 +126,7 @@ export default function FlashSales() {
         </Button>
       </div>
 
-      <Show when={sales()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat event...</div>}>
+      <Show when={sales()} fallback={<div class="tile tile-loading">Memuat event...</div>}>
         <DataTable columns={columns} data={sales()!} searchPlaceholder="Cari event..." />
       </Show>
 
@@ -178,7 +178,7 @@ export default function FlashSales() {
                   <div style={{ display: "flex", "flex-direction": "column", gap: "0.25rem" }}>
                     <label style={{ "font-size": "0.625rem", "font-weight": "700", "text-transform": "uppercase", color: "var(--color-muted)", "margin-left": "0.25rem" }}>Pilih Produk</label>
                     <select
-                      required style={{ width: "100%", "background-color": "white", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
+                      required style={{ width: "100%", "background-color": "var(--color-surface-2)", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
                       onChange={(e) => updateItem(index(), "product_id", e.currentTarget.value)}
                     >
                       <option value="">Pilih produk...</option>
@@ -193,7 +193,7 @@ export default function FlashSales() {
                       <label style={{ "font-size": "0.625rem", "font-weight": "700", "text-transform": "uppercase", color: "var(--color-muted)", "margin-left": "0.25rem" }}>Harga Promo</label>
                       <input
                         type="number" required placeholder="0"
-                        style={{ width: "100%", "background-color": "white", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
+                        style={{ width: "100%", "background-color": "var(--color-surface-2)", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
                         onInput={(e) => updateItem(index(), "sale_price", parseFloat(e.currentTarget.value))}
                       />
                     </div>
@@ -201,7 +201,7 @@ export default function FlashSales() {
                       <label style={{ "font-size": "0.625rem", "font-weight": "700", "text-transform": "uppercase", color: "var(--color-muted)", "margin-left": "0.25rem" }}>Batas Stok</label>
                       <input
                         type="number" required placeholder="0"
-                        style={{ width: "100%", "background-color": "white", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
+                        style={{ width: "100%", "background-color": "var(--color-surface-2)", border: "1px solid var(--color-border)", "border-radius": "0.5rem", padding: "0.5rem", "font-size": "0.875rem", outline: "none" }}
                         onInput={(e) => updateItem(index(), "stock_limit", parseInt(e.currentTarget.value))}
                       />
                     </div>
@@ -211,7 +211,7 @@ export default function FlashSales() {
             </For>
           </div>
 
-          <div style={{ "padding-top": "1.5rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "white", "padding-bottom": "0.5rem" }}>
+          <div style={{ "padding-top": "1.5rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "var(--color-surface)", "padding-bottom": "0.5rem" }}>
             <button
               type="button" onClick={() => setIsModalOpen(false)}
               style={{ flex: 1, padding: "0.75rem 1rem", "background-color": "var(--color-cream)", color: "var(--color-ink)", "font-weight": "700", "border-radius": "1rem", border: "none", cursor: "pointer" }}

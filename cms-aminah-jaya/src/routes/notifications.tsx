@@ -141,7 +141,7 @@ export default function NotificationsPage() {
       </div>
 
       {/* Content Card */}
-      <div style={{ "background-color": "#ffffff", "border-radius": "1.5rem", border: "1px solid rgba(229, 224, 216, 0.4)", "box-shadow": "0 1px 2px 0 rgba(0, 0, 0, 0.05)", overflow: "hidden", "margin-bottom": "2rem" }}>
+      <div class="tile" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
         
         {/* Tabs */}
         <div style={{ display: "flex", "border-bottom": "1px solid rgba(229, 224, 216, 0.3)", padding: "0 1rem" }}>

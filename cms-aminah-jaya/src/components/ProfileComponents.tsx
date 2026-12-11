@@ -8,15 +8,15 @@ export function PageCard(props: {
   action?: JSX.Element;
 }) {
   return (
-    <div style={{ "background-color": "white", "border-radius": "1rem", border: "1px solid rgba(var(--color-border-rgb), 0.5)", "box-shadow": "0 1px 2px 0 rgba(0, 0, 0, 0.05)", overflow: "hidden" }}>
-      <div style={{ display: "flex", "align-items": "center", "justify-content": "space-between", padding: "1rem 1.5rem", "border-bottom": "1px solid rgba(var(--color-border-rgb), 0.4)" }}>
+    <div class="tile">
+      <div class="tile-head">
         <div>
-          <h3 style={{ "font-size": "0.875rem", "font-weight": "700", color: "var(--color-ink)" }}>{props.title}</h3>
+          <h3 class="tile-title">{props.title}</h3>
           {props.subtitle && <p style={{ "font-size": "0.75rem", color: "var(--color-muted)", "margin-top": "0.125rem" }}>{props.subtitle}</p>}
         </div>
         {props.action && <div>{props.action}</div>}
       </div>
-      <div style={{ padding: "1.5rem" }}>{props.children}</div>
+      <div>{props.children}</div>
     </div>
   );
 }
@@ -32,7 +32,7 @@ export function InfoRow(props: {
 }) {
   const Icon = props.icon;
   return (
-    <div style={{ display: "flex", "align-items": "flex-start", gap: "1rem", padding: "0.75rem 0", "border-bottom": "1px solid rgba(var(--color-border-rgb), 0.3)" }} class="last:border-0">
+    <div style={{ display: "flex", "align-items": "flex-start", gap: "1rem", padding: "0.75rem 0", "border-bottom": "1px solid var(--color-border)" }} class="last:border-0">
       {Icon && (
         <div style={{ width: "2rem", height: "2rem", "border-radius": "0.5rem", "background-color": "var(--color-sand)", display: "flex", "align-items": "center", "justify-content": "center", "flex-shrink": 0, "margin-top": "0.125rem" }}>
           <Icon size={15} style={{ color: "var(--color-muted)" }} />
@@ -63,15 +63,15 @@ export function ActivityItem(props: {
   time: string;
 }) {
   return (
-    <div style={{ display: "flex", "align-items": "flex-start", gap: "1rem", padding: "0.75rem 0", "border-bottom": "1px solid rgba(var(--color-border-rgb), 0.3)" }} class="last:border-0">
+    <div style={{ display: "flex", "align-items": "flex-start", gap: "1rem", padding: "0.75rem 0", "border-bottom": "1px solid var(--color-border)" }} class="last:border-0">
       <div style={{ display: "flex", "flex-direction": "column", "align-items": "center", gap: "0.25rem", "padding-top": "0.25rem" }}>
-        <div style={{ width: "0.625rem", height: "0.625rem", "border-radius": "50%", "background-color": "#4ade80", "flex-shrink": 0 }} />
+        <div style={{ width: "0.625rem", height: "0.625rem", "border-radius": "50%", "background-color": "var(--color-good-deep)", "flex-shrink": 0 }} />
       </div>
       <div style={{ flex: 1, "min-width": "0" }}>
         <p style={{ "font-size": "0.875rem", "font-weight": "600", color: "var(--color-ink)" }}>{props.action}</p>
         <p style={{ "font-size": "0.75rem", color: "var(--color-muted)", "margin-top": "0.125rem", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }}>{props.detail}</p>
       </div>
-      <span style={{ "font-size": "0.75rem", color: "rgba(var(--color-muted-rgb), 0.7)", "white-space": "nowrap", "flex-shrink": 0, "margin-top": "0.125rem" }}>{props.time}</span>
+      <span style={{ "font-size": "0.75rem", color: "var(--color-muted-light)", "white-space": "nowrap", "flex-shrink": 0, "margin-top": "0.125rem" }}>{props.time}</span>
     </div>
   );
 }

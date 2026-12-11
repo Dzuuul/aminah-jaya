@@ -99,7 +99,7 @@ export default function Blogs() {
         </Button>
       </div>
 
-      <Show when={blogs()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat artikel...</div>}>
+      <Show when={blogs()} fallback={<div class="tile tile-loading">Memuat artikel...</div>}>
         <DataTable columns={columns} data={blogs()!} searchPlaceholder="Cari artikel..." />
       </Show>
 

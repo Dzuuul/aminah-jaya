@@ -198,7 +198,7 @@ export default function Collections() {
         </Button>
       </div>
 
-      <Show when={collections()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat koleksi...</div>}>
+      <Show when={collections()} fallback={<div class="tile tile-loading">Memuat koleksi...</div>}>
         <DataTable
           columns={columns}
           data={collections()!}
@@ -326,7 +326,7 @@ export default function Collections() {
             </div>
           </div>
 
-          <div style={{ "padding-top": "1rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "white", "padding-bottom": "0.5rem" }}>
+          <div style={{ "padding-top": "1rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "var(--color-surface)", "padding-bottom": "0.5rem" }}>
             <button
               type="button"
               onClick={handleCloseModal}

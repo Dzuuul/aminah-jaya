@@ -196,7 +196,7 @@ export default function Banners() {
         </Button>
       </div>
 
-      <Show when={banners()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat banner...</div>}>
+      <Show when={banners()} fallback={<div class="tile tile-loading">Memuat banner...</div>}>
         <DataTable
           columns={columns}
           data={banners()!}
@@ -278,7 +278,7 @@ export default function Banners() {
             </div>
           </div>
 
-          <div style={{ "padding-top": "1rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "white", "padding-bottom": "0.5rem" }}>
+          <div style={{ "padding-top": "1rem", display: "flex", gap: "0.75rem", position: "sticky", bottom: 0, "background-color": "var(--color-surface)", "padding-bottom": "0.5rem" }}>
             <button
               type="button"
               onClick={handleCloseModal}

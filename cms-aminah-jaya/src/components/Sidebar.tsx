@@ -13,36 +13,86 @@ import {
   Image,
   Ticket,
   Shield,
-  ChevronLeft,
-  ChevronRight,
-  Folder
+  ChevronsLeft,
+  ChevronsRight,
+  Folder,
+  Search
 } from "lucide-solid";
 
 import { A, useLocation, useNavigate } from "@solidjs/router";
-import { createMemo, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { sidebarFolded, toggleSidebarFolded } from "../lib/sidebarStore";
-import { updateToken } from "../lib/api";
+import { setIsSearchOpen } from "../lib/searchStore";
+import { updateToken, UserProfile } from "../lib/api";
 
-function SidebarLink(props: { icon: any, label: string, href: string, active?: boolean }) {
-  return (
-    <A
-      href={props.href}
-      class={`sidebar-link ${props.active ? 'active' : ''}`}
-      activeClass=""
-      title={sidebarFolded() ? props.label : ""}
-    >
-      <props.icon size={20} class="sidebar-link-icon" />
-      <Show when={!sidebarFolded()}>
-        <span class="sidebar-link-label">{props.label}</span>
-      </Show>
-      {props.active && !sidebarFolded() && <div class="sidebar-link-dot"></div>}
-    </A>
-  );
+type NavItem = { href: string; icon: any; label: string; exact?: boolean };
+
+const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Utama",
+    items: [
+      { href: "/", icon: LayoutDashboard, label: "Dashboard", exact: true },
+      { href: "/notifications", icon: Bell, label: "Notifikasi" },
+    ],
+  },
+  {
+    label: "Katalog",
+    items: [
+      { href: "/products", icon: ShoppingBag, label: "Produk" },
+      { href: "/categories", icon: LayoutGrid, label: "Kategori" },
+      { href: "/collections", icon: Folder, label: "Koleksi" },
+    ],
+  },
+  {
+    label: "Pemasaran",
+    items: [
+      { href: "/flash-sales", icon: Zap, label: "Flash Sale" },
+      { href: "/blogs", icon: FileText, label: "Blog" },
+      { href: "/banners", icon: Image, label: "Banner" },
+      { href: "/coupons", icon: Ticket, label: "Kupon" },
+    ],
+  },
+  {
+    label: "Penjualan",
+    items: [
+      { href: "/orders", icon: Package, label: "Pesanan" },
+      { href: "/customers", icon: Users, label: "Pelanggan" },
+    ],
+  },
+  {
+    label: "Sistem",
+    items: [
+      { href: "/legal", icon: Shield, label: "Dokumen Legal" },
+      { href: "/settings", icon: Settings, label: "Pengaturan" },
+    ],
+  },
+];
+
+function storedUser(): UserProfile | null {
+  try {
+    return JSON.parse(localStorage.getItem("user") || "null");
+  } catch {
+    return null;
+  }
+}
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("") || "AD";
 }
 
 export default function Sidebar(props: { isOpen: boolean, onClose: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const user = storedUser();
+  const userName = user?.name || "Admin";
+
+  const isActive = (item: NavItem) =>
+    item.exact ? location.pathname === item.href : location.pathname.startsWith(item.href);
 
   const handleLogout = () => {
     updateToken(null);
@@ -50,57 +100,86 @@ export default function Sidebar(props: { isOpen: boolean, onClose: () => void })
     navigate("/login", { replace: true });
   };
 
+  const openSearch = () => {
+    props.onClose();
+    setIsSearchOpen(true);
+  };
+
   return (
-    <aside class={`sidebar ${props.isOpen ? 'is-open' : ''} ${sidebarFolded() ? 'is-folded' : ''}`}>
-      <div class="sidebar-content">
-        <div class="sidebar-header">
-          <Show 
-            when={!sidebarFolded()} 
-            fallback={
-              <button class="sidebar-fold-btn" onClick={toggleSidebarFolded} title="Buka Sidebar">
-                <ChevronRight size={20} />
-              </button>
-            }
-          >
-            <div class="sidebar-logo">
-              <img src="/logo.png" alt="Logo" style={{ width: "2.5rem" }} />
-            </div>
-            <span class="sidebar-title">Aminah <span>Jaya</span></span>
-            <button class="sidebar-fold-btn" onClick={toggleSidebarFolded} title="Lipat Sidebar">
-              <ChevronLeft size={18} />
-            </button>
+    <aside
+      class={`sidebar ${props.isOpen ? "is-open" : ""} ${sidebarFolded() ? "is-folded" : ""}`}
+      aria-label="Navigasi utama"
+    >
+      <div class="sidebar-header">
+        <A href="/" class="sidebar-brand" title="Aminah Jaya">
+          <img src="/logo.png" alt="Logo" />
+          <b>Aminah Jaya</b>
+        </A>
+        <button
+          class="sidebar-fold-btn"
+          onClick={toggleSidebarFolded}
+          title={sidebarFolded() ? "Buka Sidebar" : "Lipat Sidebar"}
+          aria-label={sidebarFolded() ? "Buka Sidebar" : "Lipat Sidebar"}
+        >
+          <Show when={sidebarFolded()} fallback={<ChevronsLeft />}>
+            <ChevronsRight />
           </Show>
+        </button>
+        <button class="sidebar-close-btn" onClick={props.onClose} aria-label="Tutup menu">
+          <X />
+        </button>
+      </div>
 
-          <button class="sidebar-close-btn" onClick={props.onClose}>
-            <X size={20} />
-          </button>
-        </div>
+      <button class="sidebar-search" onClick={openSearch} title="Cari (Ctrl+K)">
+        <Search />
+        <span class="sidebar-search-label">Cari sesuatu...</span>
+        <span class="kbd">⌘K</span>
+      </button>
 
-        <nav class="sidebar-nav">
-          <SidebarLink href="/" icon={LayoutDashboard} label="Dashboard" active={location.pathname === '/'} />
-          <SidebarLink href="/notifications" icon={Bell} label="Notifikasi" active={location.pathname === '/notifications'} />
-          <SidebarLink href="/products" icon={ShoppingBag} label="Produk" active={location.pathname.startsWith('/products')} />
-          <SidebarLink href="/categories" icon={LayoutGrid} label="Kategori" active={location.pathname.startsWith('/categories')} />
-          <SidebarLink href="/collections" icon={Folder} label="Koleksi" active={location.pathname.startsWith('/collections')} />
-          <SidebarLink href="/flash-sales" icon={Zap} label="Flash Sale" active={location.pathname.startsWith('/flash-sales')} />
-          <SidebarLink href="/blogs" icon={FileText} label="Blog" active={location.pathname.startsWith('/blogs')} />
-          <SidebarLink href="/banners" icon={Image} label="Banner" active={location.pathname.startsWith('/banners')} />
-          <SidebarLink href="/coupons" icon={Ticket} label="Kupon" active={location.pathname.startsWith('/coupons')} />
-          <SidebarLink href="/orders" icon={Package} label="Pesanan" active={location.pathname.startsWith('/orders')} />
-          <SidebarLink href="/customers" icon={Users} label="Pelanggan" active={location.pathname.startsWith('/customers')} />
-          <SidebarLink href="/legal" icon={Shield} label="Dokumen Legal" active={location.pathname.startsWith('/legal')} />
-          <SidebarLink href="/settings" icon={Settings} label="Pengaturan" active={location.pathname.startsWith('/settings')} />
+      <nav class="sidebar-nav">
+        <For each={NAV_SECTIONS}>
+          {(section) => (
+            <>
+              <p class="sidebar-section">{section.label}</p>
+              <For each={section.items}>
+                {(item) => (
+                  <A
+                    href={item.href}
+                    class={`sidebar-link ${isActive(item) ? "active" : ""}`}
+                    activeClass=""
+                    inactiveClass=""
+                    title={sidebarFolded() ? item.label : undefined}
+                    aria-current={isActive(item) ? "page" : undefined}
+                    onClick={props.onClose}
+                  >
+                    <item.icon />
+                    <span class="sidebar-link-label">{item.label}</span>
+                  </A>
+                )}
+              </For>
+            </>
+          )}
+        </For>
+      </nav>
 
-        </nav>
-
-        <div class="sidebar-footer">
-          <button onClick={handleLogout} class="sidebar-logout-btn">
-            <LogOut size={18} />
-            <Show when={!sidebarFolded()}>
-              <span>Keluar</span>
-            </Show>
-          </button>
-        </div>
+      <div class="sidebar-footer">
+        <A
+          href="/profile"
+          class={`sidebar-user ${location.pathname === "/profile" ? "active" : ""}`}
+          activeClass=""
+          inactiveClass=""
+          title="Lihat Profil"
+          onClick={props.onClose}
+        >
+          <span class="avatar">{initials(userName)}</span>
+          <span class="sidebar-user-text">
+            <b>{userName}</b>
+            <small>{user?.email || "Administrator"}</small>
+          </span>
+        </A>
+        <button onClick={handleLogout} class="sidebar-logout-btn" title="Keluar" aria-label="Keluar">
+          <LogOut />
+        </button>
       </div>
     </aside>
   );

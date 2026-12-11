@@ -130,7 +130,7 @@ export default function Products() {
         </Button>
       </div>
 
-      <Show when={products()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat produk...</div>}>
+      <Show when={products()} fallback={<div class="tile tile-loading">Memuat produk...</div>}>
         <DataTable columns={columns} data={products()!} searchPlaceholder="Cari produk..." />
       </Show>
 

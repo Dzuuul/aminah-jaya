@@ -153,7 +153,7 @@ export default function Orders() {
         </div>
       </div>
 
-      <Show when={orders()} fallback={<div style={{ padding: "2rem", "text-align": "center", color: "var(--color-muted)" }}>Memuat pesanan...</div>}>
+      <Show when={orders()} fallback={<div class="tile tile-loading">Memuat pesanan...</div>}>
         <DataTable
           columns={columns}
           data={orders()?.data ?? []}

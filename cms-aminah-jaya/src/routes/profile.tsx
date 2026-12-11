@@ -16,9 +16,9 @@ export default function Profile() {
   const [bio, setBio]         = createSignal("Administrator toko Aminah Jaya — mengelola produk, pesanan, dan pelanggan dengan penuh dedikasi.");
 
   const stats = [
-    { label: "Produk",  value: "48",  Icon: ShoppingBag, bg: "#eff6ff", color: "#2563eb" },
-    { label: "Pesanan", value: "156", Icon: Package,     bg: "#fff7ed", color: "#ea580c" },
-    { label: "Rating",  value: "4.9", Icon: Star,        bg: "#fefce8", color: "#ca8a04" },
+    { label: "Produk",  value: "48",  Icon: ShoppingBag, bg: "var(--color-accent)", color: "var(--color-ink)" },
+    { label: "Pesanan", value: "156", Icon: Package,     bg: "var(--color-good)", color: "var(--color-ink)" },
+    { label: "Rating",  value: "4.9", Icon: Star,        bg: "var(--color-surface-2)", color: "var(--color-ink)" },
   ];
 
   const activity = [
@@ -33,11 +33,11 @@ export default function Profile() {
     <Layout title="Profil">
 
       {/* ── Hero ──────────────────────────────────────────────── */}
-      <div style={{ "background-color": "white", "border-radius": "1.5rem", border: "1px solid rgba(var(--color-border-rgb), 0.5)", "box-shadow": "0 1px 2px 0 rgba(0, 0, 0, 0.05)", overflow: "hidden", "margin-bottom": "1.5rem" }}>
+      <div class="tile" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
 
         {/* Cover */}
         <div
-          style={{ height: "120px", background: "linear-gradient(135deg, #0f3d2e 0%, #2a8a60 55%, #3aac78 100%)", position: "relative" }}
+          style={{ height: "120px", background: "linear-gradient(135deg, var(--color-canvas-2) 0%, var(--color-canvas) 55%, var(--color-green-400) 100%)", position: "relative" }}
         >
           <div
             style={{ position: "absolute", inset: 0, opacity: 0.07, "background-image": "radial-gradient(circle, white 1.5px, transparent 1.5px)", "background-size": "24px 24px" }}
@@ -49,12 +49,12 @@ export default function Profile() {
           {/* Avatar — absolutely positioned to overlap cover */}
           <div style={{ position: "absolute", top: "-44px", left: "2rem" }}>
             <div
-              style={{ width: "88px", height: "88px", "border-radius": "1rem", border: "4px solid white", "box-shadow": "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)", "background-color": "#dcfce7", display: "flex", "align-items": "center", "justify-content": "center", color: "#15803d", "font-weight": "700", "font-size": "1.875rem", "user-select": "none" }}
+              style={{ width: "88px", height: "88px", "border-radius": "50%", border: "4px solid var(--color-surface)", "background-color": "var(--color-accent)", display: "flex", "align-items": "center", "justify-content": "center", color: "var(--color-ink)", "font-weight": "700", "font-size": "1.875rem", "user-select": "none" }}
             >
               AD
             </div>
             <button
-              style={{ position: "absolute", bottom: "-0.25rem", right: "-0.25rem", width: "1.75rem", height: "1.75rem", "background-color": "var(--color-green-500)", "border-radius": "0.5rem", display: "flex", "align-items": "center", "justify-content": "center", color: "white", "box-shadow": "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)", transition: "background-color 0.2s", border: "none", cursor: "pointer" }}
+              style={{ position: "absolute", bottom: "-0.25rem", right: "-0.25rem", width: "1.75rem", height: "1.75rem", "background-color": "var(--color-green-500)", "border-radius": "50%", display: "flex", "align-items": "center", "justify-content": "center", color: "var(--color-on-canvas)", transition: "background-color 0.2s", border: "2px solid var(--color-surface)", cursor: "pointer" }}
             >
               <Camera size={13} />
             </button>
@@ -75,18 +75,15 @@ export default function Profile() {
               <Show
                 when={editing()}
                 fallback={
-                  <button onClick={() => setEditing(true)}
-                    style={{ display: "flex", "align-items": "center", gap: "0.5rem", padding: "0.5rem 1rem", "border-radius": "0.75rem", border: "1px solid var(--color-border)", "background-color": "var(--color-sand)", color: "var(--color-ink)", "font-size": "0.875rem", "font-weight": "600", transition: "background-color 0.2s", cursor: "pointer" }}>
+                  <button onClick={() => setEditing(true)} class="btn btn-secondary btn-sm">
                     <Edit size={15} /> Edit Profil
                   </button>
                 }
               >
-                <button onClick={() => setEditing(false)}
-                  style={{ display: "flex", "align-items": "center", gap: "0.5rem", padding: "0.5rem 1rem", "border-radius": "0.75rem", border: "1px solid var(--color-border)", "background-color": "var(--color-sand)", color: "var(--color-ink-light)", "font-size": "0.875rem", "font-weight": "600", transition: "background-color 0.2s", cursor: "pointer" }}>
+                <button onClick={() => setEditing(false)} class="btn btn-secondary btn-sm">
                   <X size={15} /> Batal
                 </button>
-                <button onClick={() => setEditing(false)}
-                  style={{ display: "flex", "align-items": "center", gap: "0.5rem", padding: "0.5rem 1rem", "border-radius": "0.75rem", "background-color": "var(--color-green-500)", color: "white", "font-size": "0.875rem", "font-weight": "600", "box-shadow": "0 10px 15px -3px rgba(var(--color-green-500-rgb), 0.2), 0 4px 6px -2px rgba(var(--color-green-500-rgb), 0.1)", transition: "all 0.2s", border: "none", cursor: "pointer" }}>
+                <button onClick={() => setEditing(false)} class="btn btn-primary btn-sm">
                   <Save size={15} /> Simpan
                 </button>
               </Show>
@@ -100,10 +97,10 @@ export default function Profile() {
           <div style={{ display: "flex", "flex-wrap": "wrap", gap: "0.5rem", "margin-top": "1rem" }}>
             {stats.map((s) => (
               <div
-                style={{ display: "flex", "align-items": "center", gap: "0.5rem", padding: "0.5rem 0.75rem", "border-radius": "0.75rem", "font-size": "0.75rem", "font-weight": "700", background: s.bg, color: s.color }}
+                style={{ display: "flex", "align-items": "center", gap: "0.5rem", padding: "0.5rem 0.75rem", "border-radius": "999px", "font-size": "0.75rem", "font-weight": "700", background: s.bg, color: s.color }}
               >
                 <s.Icon size={14} />
-                <span style={{ color: "#6b7280", "font-weight": 500 }}>{s.label}</span>
+                <span style={{ color: "var(--color-ink-light)", "font-weight": 500 }}>{s.label}</span>
                 <span>{s.value}</span>
               </div>
             ))}
@@ -112,7 +109,7 @@ export default function Profile() {
       </div>
 
       {/* ── Two-column content ───────────────────────────────── */}
-      <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.5rem" }}>
+      <div style={{ display: "grid", "grid-template-columns": "repeat(auto-fit, minmax(300px, 1fr))", gap: "var(--gutter)" }}>
 
         {/* Left 2/5 */}
         <div style={{ display: "flex", "flex-direction": "column", gap: "1.5rem", "grid-column": "span 2" }}>
