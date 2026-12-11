@@ -13,6 +13,7 @@ Monorepo tanpa tooling workspace — setiap direktori adalah project berdiri sen
 | `cms-aminah-jaya` | SolidStart (SSR **off**) | 3001 | Dashboard admin |
 | `storefront-aminah-jaya` | SolidStart (SSR on) + SCSS | 3002 | Web toko untuk customer |
 | `landing-page-aminah-jaya` | SolidStart | 3003 | Landing page (multi-brand: index, `milkmee`, `waiteu`) |
+| `android-cms-aminah-jaya` | Kotlin + Jetpack Compose (Gradle) | — | Aplikasi Android admin (APK): dashboard, pesanan, harga/stok produk; memanggil api-cms production |
 
 `package.json` di root hanya menampung dependency peta (leaflet/maplibre) — bukan workspace root.
 
@@ -32,6 +33,13 @@ Frontend (di dalam salah satu direktori frontend) — package manager: **bun**:
 bun install
 bun run dev                # port sudah dipatok per project di script "dev"
 bun run build && bun run start
+```
+
+Android (di dalam `android-cms-aminah-jaya/`, JDK di `~/.local/toolchains/jdk-17`, SDK di `~/Android/Sdk`; tidak ada emulator karena WSL tanpa KVM):
+```bash
+export JAVA_HOME=~/.local/toolchains/jdk-17 ANDROID_HOME=~/Android/Sdk
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleRelease   # butuh keystore/ + keystore.properties (tidak di git, wajib dicadangkan)
 ```
 
 Deploy: setiap project punya `deploy.sh` + `docker-compose.yml`. Skrip build image Docker secara lokal, `docker save | gzip`, kirim via `scp` ke VPS, lalu `docker compose up -d --force-recreate`. Kredensial VPS dibaca dari `.env` project (`SSH_HOST`/`VPS_IP`, `SSH_USER`, `SSH_KEY_PATH`). Semua container gabung ke docker network eksternal `aminah-network` dan saling memanggil lewat nama container.
