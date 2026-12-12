@@ -1,7 +1,7 @@
 // Isolasi komponen global agar tetap diam / tidak beranimasi saat pindah halaman
-.navbar-wrapper,
-.footer {
-  view-transition-name: navbar-wrapper;
+/* .site-header punya view-transition-name sendiri di _navbar.scss */
+.site-footer {
+  view-transition-name: site-footer;
 }
 
 // Grup transisi untuk konten utama halaman

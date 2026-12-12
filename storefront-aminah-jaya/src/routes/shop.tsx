@@ -1,5 +1,5 @@
-import { createResource, createSignal, For, Show, createMemo } from "solid-js";
-import { A } from "@solidjs/router";
+import { createResource, createSignal, createEffect, For, Show, createMemo } from "solid-js";
+import { A, useSearchParams } from "@solidjs/router";
 import TransitionLink from "~/components/TransitionLink";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
@@ -100,7 +100,11 @@ export default function ShopPage() {
   const [products] = createResource<Product[]>(fetchProducts);
   const [categories] = createResource<Category[]>(fetchCategories);
 
-  const [searchQuery, setSearchQuery] = createSignal("");
+  const [searchParams] = useSearchParams();
+  const paramValue = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || "";
+  const [searchQuery, setSearchQuery] = createSignal(paramValue(searchParams.search));
+  // Pencarian dari header (/shop?search=...) tetap berlaku saat sudah di halaman ini.
+  createEffect(() => setSearchQuery(paramValue(searchParams.search)));
   const [selectedCategory, setSelectedCategory] = createSignal<string>("all");
   const [sortBy, setSortBy] = createSignal("newest");
   const [priceRange, setPriceRange] = createSignal(5000000);
