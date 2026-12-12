@@ -160,6 +160,8 @@ pub struct Product {
     pub macro_detail: Option<Value>,
     pub benefits: Option<Value>,
     pub dosage: Option<Value>,
+    /// Dihitung dari `price` & `price_compare` (lihat `discount_label`), bukan dari kolom DB.
+    #[sqlx(skip)]
     pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: bool,
@@ -171,6 +173,22 @@ pub struct Product {
     pub expiry_info: Option<String>,
     #[sqlx(skip)]
     pub images: Vec<ProductImage>,     // Full gallery
+}
+
+/// Label diskon produk, dihitung dari harga jual dan harga coret supaya
+/// selalu cocok dengan harga yang tampil. Contoh: 175.000 vs 180.000 → "-3%".
+/// Tanpa harga coret, harga coret ≤ harga, atau potongan < 1% → `None`.
+pub fn discount_label(price: f64, price_compare: Option<f64>) -> Option<String> {
+    let compare = price_compare.filter(|c| c.is_finite() && *c > 0.0 && *c > price)?;
+    let pct = ((compare - price) / compare * 100.0).round() as i64;
+    (pct >= 1).then(|| format!("-{pct}%"))
+}
+
+impl Product {
+    pub fn with_computed_discount(mut self) -> Self {
+        self.discount_label = discount_label(self.price, self.price_compare);
+        self
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,7 +215,6 @@ pub struct CreateProductPayload {
     pub macro_detail: Option<Value>,
     pub benefits: Option<Value>,
     pub dosage: Option<Value>,
-    pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: Option<bool>,
     pub product_type: Option<String>,
@@ -232,7 +249,6 @@ pub struct UpdateProductPayload {
     pub macro_detail: Option<Value>,
     pub benefits: Option<Value>,
     pub dosage: Option<Value>,
-    pub discount_label: Option<String>,
     pub wa_message_template: Option<String>,
     pub is_featured: Option<bool>,
     pub product_type: Option<String>,
@@ -678,3 +694,26 @@ pub struct UpdateCollectionPayload {
     pub product_ids: Option<Vec<Uuid>>,
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::discount_label;
+
+    #[test]
+    fn discount_label_from_prices() {
+        assert_eq!(discount_label(175_000.0, Some(180_000.0)).as_deref(), Some("-3%"));
+        assert_eq!(discount_label(5_000.0, Some(6_000.0)).as_deref(), Some("-17%"));
+        assert_eq!(discount_label(400_000.0, Some(450_000.0)).as_deref(), Some("-11%"));
+        assert_eq!(discount_label(70_000.0, Some(100_000.0)).as_deref(), Some("-30%"));
+    }
+
+    #[test]
+    fn discount_label_none_without_real_discount() {
+        assert_eq!(discount_label(175_000.0, None), None);
+        assert_eq!(discount_label(175_000.0, Some(0.0)), None);
+        assert_eq!(discount_label(175_000.0, Some(175_000.0)), None);
+        assert_eq!(discount_label(180_000.0, Some(175_000.0)), None);
+        // potongan di bawah 1% tidak diberi label "-0%"
+        assert_eq!(discount_label(199_500.0, Some(200_000.0)), None);
+    }
+}

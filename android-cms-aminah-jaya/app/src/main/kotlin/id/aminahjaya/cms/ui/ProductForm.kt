@@ -184,10 +184,14 @@ fun ProductForm(
                     prefix = "Rp ",
                     isError = showErrors && compareError,
                     supporting = {
-                        if (showErrors && compareError) "Harus lebih tinggi dari harga jual" else "Opsional: harga sebelum diskon"
+                        if (showErrors && compareError) {
+                            "Harus lebih tinggi dari harga jual"
+                        } else {
+                            discountLabel(draft.price, it)?.let { label -> "Label diskon otomatis: $label" }
+                                ?: "Opsional: harga sebelum diskon"
+                        }
                     },
                 )
-                TextInput("Label diskon", draft.discountLabel, { draft = draft.copy(discountLabel = it) }, placeholder = "Contoh: Hemat 20%")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     NumberInput("Stok", draft.stock.toLong(), { draft = draft.copy(stock = it.toInt()) }, Modifier.weight(1f), maxDigits = 7)
                     NumberInput("Berat kirim", draft.weightGram.toLong(), { draft = draft.copy(weightGram = it.toInt()) }, Modifier.weight(1f), suffix = "g", maxDigits = 6)

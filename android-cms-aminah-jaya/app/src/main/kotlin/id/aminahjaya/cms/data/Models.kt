@@ -77,7 +77,6 @@ data class ProductDraft(
     val sku: String = "",
     val slug: String = "",
     val weightGram: Int = 0,
-    val discountLabel: String = "",
     val isFeatured: Boolean = false,
     val description: String = "",
     val colors: List<ProductColor> = emptyList(),
@@ -316,7 +315,6 @@ fun parseProductDraft(json: JSONObject) = ProductDraft(
     sku = json.stringOrNull("sku").orEmpty(),
     slug = json.stringOrNull("slug").orEmpty(),
     weightGram = json.optInt("weight_gram"),
-    discountLabel = json.stringOrNull("discount_label").orEmpty(),
     isFeatured = json.optBoolean("is_featured"),
     description = json.stringOrNull("description").orEmpty(),
     colors = json.optJSONArray("colors").mapObjects { ProductColor(it.optString("name"), it.stringOrNull("image_url")) },
@@ -485,7 +483,6 @@ fun productPayload(draft: ProductDraft): JSONObject = JSONObject()
     .put("sku", draft.sku.trim().ifEmpty { null } ?: JSONObject.NULL)
     .put("slug", draft.slug.trim().ifEmpty { slugify(draft.name) })
     .put("weight_gram", draft.weightGram)
-    .putText("discount_label", draft.discountLabel)
     .put("is_featured", draft.isFeatured)
     .putText("description", draft.description)
     .put(

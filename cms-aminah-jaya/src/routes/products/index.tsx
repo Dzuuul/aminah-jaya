@@ -79,8 +79,11 @@ export default function Products() {
       render: (item) => (
         <div>
           <div style={{ "font-weight": "700", color: "var(--color-ink)" }}>{formatCurrency(item.price)}</div>
-          <Show when={item.price_compare}>
-            <div style={{ "font-size": "0.625rem", color: "var(--color-muted)", "text-decoration": "line-through" }}>{formatCurrency(item.price_compare!)}</div>
+          <Show when={item.discount_label}>
+            <div style={{ "font-size": "0.625rem", color: "var(--color-muted)" }}>
+              <span style={{ "text-decoration": "line-through" }}>{formatCurrency(item.price_compare!)}</span>
+              {" "}<span style={{ color: "var(--color-bad-deep)", "font-weight": "700" }}>{item.discount_label}</span>
+            </div>
           </Show>
         </div>
       )

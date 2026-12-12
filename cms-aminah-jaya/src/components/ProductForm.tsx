@@ -3,7 +3,7 @@ import { Plus, Trash2, Loader2, Image as ImageIcon, X, Zap } from "lucide-solid"
 import Button from "./ui/Button";
 import ConfirmModal from "./ConfirmModal";
 import { toast } from "../lib/toast";
-import { getCategories, uploadFile, createProduct, updateProduct, Product, ProductImage, ProductColor } from "../lib/api";
+import { getCategories, uploadFile, createProduct, updateProduct, discountLabel, Product, ProductImage, ProductColor } from "../lib/api";
 import { useNavigate } from "@solidjs/router";
 
 interface ProductFormProps {
@@ -39,7 +39,6 @@ export default function ProductForm(props: ProductFormProps) {
     macro_detail: { title: "", desc: "", image: "", specs: [] as { icon: string, name: string, desc: string }[] },
     benefits: [] as { name: string, icon: string }[],
     dosage: [] as { goal: string, dose: string, duration: string, time: string }[],
-    discount_label: "",
     wa_message_template: "",
     slug: "",
     weight_gram: 0,
@@ -90,7 +89,6 @@ export default function ProductForm(props: ProductFormProps) {
         },
         benefits: fullProduct.benefits || [],
         dosage: fullProduct.dosage || [],
-        discount_label: fullProduct.discount_label || "",
         wa_message_template: fullProduct.wa_message_template || "",
         is_featured: fullProduct.is_featured || false,
         product_type: fullProduct.product_type || "general",
@@ -105,6 +103,8 @@ export default function ProductForm(props: ProductFormProps) {
   };
 
   const [formData, setFormData] = createSignal<any>(initData());
+  const discount = () => discountLabel(formData().price, formData().price_compare);
+  const compareTooLow = () => formData().price_compare > 0 && formData().price_compare <= formData().price;
 
   const initPreviews = () => {
     if (props.initialData?.images) {
@@ -291,8 +291,15 @@ export default function ProductForm(props: ProductFormProps) {
               <input type="text" required class="form-input" value={formData().price != null ? formData().price.toLocaleString('id-ID') : ""} onInput={e => setFormData({ ...formData(), price: parseInt(e.currentTarget.value.replace(/\D/g, '') || "0", 10) })} />
             </div>
             <div class="form-group">
-              <label class="form-label">Harga Coret (Rp)</label>
-              <input type="text" class="form-input" value={formData().price_compare != null ? formData().price_compare.toLocaleString('id-ID') : ""} onInput={e => setFormData({ ...formData(), price_compare: parseInt(e.currentTarget.value.replace(/\D/g, '') || "0", 10) })} />
+              <label class="form-label" for="price_compare">Harga Coret (Rp)</label>
+              <input type="text" id="price_compare" aria-describedby="price_compare_hint" class="form-input" value={formData().price_compare != null ? formData().price_compare.toLocaleString('id-ID') : ""} onInput={e => setFormData({ ...formData(), price_compare: parseInt(e.currentTarget.value.replace(/\D/g, '') || "0", 10) })} />
+              <p id="price_compare_hint" class="form-hint" classList={{ "form-hint--warn": compareTooLow() }} aria-live="polite">
+                {compareTooLow()
+                  ? "Harus lebih tinggi dari harga jual, kalau tidak label diskon tidak tampil"
+                  : discount()
+                    ? `Label diskon otomatis: ${discount()}`
+                    : "Opsional. Label diskon dihitung otomatis dari selisih harga"}
+              </p>
             </div>
             <div class="form-group">
               <label class="form-label">Stok</label>
@@ -331,10 +338,6 @@ export default function ProductForm(props: ProductFormProps) {
               <label class="form-label">Terjual (Label)</label>
               <input type="text" class="form-input" placeholder="Contoh: 13rb+" value={formData().sold_count} onInput={e => setFormData({ ...formData(), sold_count: e.currentTarget.value })} />
             </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Label Diskon</label>
-            <input type="text" class="form-input" placeholder="Contoh: –30%" value={formData().discount_label} onInput={e => setFormData({ ...formData(), discount_label: e.currentTarget.value })} />
           </div>
           <div class="form-group">
             <label class="form-label">Template Pesan WhatsApp</label>

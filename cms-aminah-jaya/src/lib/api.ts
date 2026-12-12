@@ -18,6 +18,13 @@ export const updateToken = (token: string | null) => {
 };
 
 // Format currency
+/** Sama dengan `discount_label` di api-cms: "-3%" untuk 175.000 vs 180.000. */
+export const discountLabel = (price: number, priceCompare?: number | null) => {
+  if (!priceCompare || priceCompare <= price) return null;
+  const pct = Math.round(((priceCompare - price) / priceCompare) * 100);
+  return pct >= 1 ? `-${pct}%` : null;
+};
+
 export const formatCurrency = (amount: number) => {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -234,6 +241,7 @@ export interface Product {
   macro_detail: any;
   benefits: any[];
   dosage: any[];
+  /** Dihitung API dari price & price_compare; tidak bisa diisi manual. */
   discount_label: string | null;
   wa_message_template: string | null;
   slug: string | null;
@@ -267,7 +275,6 @@ export interface CreateProductPayload {
   macro_detail?: any;
   benefits?: any[];
   dosage?: any[];
-  discount_label?: string | null;
   wa_message_template?: string | null;
   slug?: string | null;
   weight_gram?: number | null;

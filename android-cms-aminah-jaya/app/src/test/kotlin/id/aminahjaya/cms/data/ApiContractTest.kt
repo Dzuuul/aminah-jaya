@@ -82,7 +82,7 @@ class ApiContractTest {
         val draft = ProductDraft(
             name = name, subtitle = "Sub", categoryId = category.id, productType = ProductType.FASHION,
             price = 150_000, priceCompare = 200_000, stock = 7, sku = "UJI-${System.nanoTime()}", weightGram = 250,
-            discountLabel = "–25%", isFeatured = true, description = "Deskripsi",
+            isFeatured = true, description = "Deskripsi",
             colors = listOf(ProductColor("Merah", null), ProductColor("Biru", "https://example.com/b.jpg")),
             sizes = listOf("S", "M"), variantsChips = listOf("Original"),
             bpomNumber = "MD 1", netWeight = "250 g", expiryInfo = "12 bulan",

@@ -2354,6 +2354,17 @@ input[type="radio"] {
   color: var(--color-ink-light);
 }
 
+.form-hint {
+  margin: 0 0 0 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-muted);
+}
+
+.form-hint--warn {
+  color: var(--color-bad-deep);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

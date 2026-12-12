@@ -135,6 +135,16 @@ fun couponBadge(coupon: Coupon, now: Instant = Instant.now()): Badge {
     return if (badge.tone == Tone.Good && limit != null && coupon.usedCount >= limit) Badge("Kuota habis", Tone.Bad) else badge
 }
 
+/**
+ * The product's discount label, worked out from its prices as api-cms does:
+ * 175.000 against 180.000 is "-3%". Null when there is no real discount.
+ */
+fun discountLabel(price: Long, priceCompare: Long): String? {
+    if (priceCompare <= price || priceCompare <= 0) return null
+    val pct = Math.round((priceCompare - price) * 100.0 / priceCompare)
+    return if (pct >= 1) "-$pct%" else null
+}
+
 /** "Diskon 10% · maks Rp 20.000" or "Potongan Rp 15.000". */
 fun couponDiscount(coupon: Coupon): String =
     if (coupon.discountType == DiscountType.PERCENTAGE) {

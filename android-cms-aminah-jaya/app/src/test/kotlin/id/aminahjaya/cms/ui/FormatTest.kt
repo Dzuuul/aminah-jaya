@@ -104,6 +104,17 @@ class FormatTest {
     }
 
     @Test
+    fun `discount label comes from the prices like api-cms`() {
+        assertEquals("-3%", discountLabel(175_000, 180_000))
+        assertEquals("-17%", discountLabel(5_000, 6_000))
+        assertEquals("-30%", discountLabel(70_000, 100_000))
+        assertEquals(null, discountLabel(175_000, 0))
+        assertEquals(null, discountLabel(175_000, 175_000))
+        assertEquals(null, discountLabel(180_000, 175_000))
+        assertEquals(null, discountLabel(199_500, 200_000))
+    }
+
+    @Test
     fun `mark paid follows the API rule`() {
         assertEquals(true, canMarkPaid("pending", "unpaid"))
         assertEquals(true, canMarkPaid("shipped", "failed"))

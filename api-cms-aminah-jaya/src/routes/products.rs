@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use uuid::Uuid;
-use crate::models::{Product, CreateProductPayload, UpdateProductPayload, ApiResponse, PaginationQuery, PaginationMeta};
+use crate::models::{discount_label, Product, CreateProductPayload, UpdateProductPayload, ApiResponse, PaginationQuery, PaginationMeta};
 use crate::state::AppState;
 
 /// GET /api/products
@@ -54,7 +54,6 @@ pub async fn list_products(
             p.macro_detail,
             p.benefits,
             p.dosage,
-            p.discount_label,
             p.wa_message_template,
             p.is_featured,
             p.product_type,
@@ -73,6 +72,7 @@ pub async fn list_products(
     .bind(limit)
     .bind(offset)
     .fetch_all(pool).await.unwrap_or_default();
+    let products: Vec<Product> = products.into_iter().map(Product::with_computed_discount).collect();
 
     let meta = PaginationMeta {
         current_page: pagination.page.unwrap_or(1),
@@ -102,7 +102,7 @@ pub async fn get_product(
                (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
                p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
                p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-               p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
+               p.story, p.macro_detail, p.benefits, p.dosage,
                p.wa_message_template, p.is_featured,
                p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
@@ -115,6 +115,7 @@ pub async fn get_product(
 
     match product {
         Some(mut p) => {
+            p.discount_label = discount_label(p.price, p.price_compare);
             let images: Vec<crate::models::ProductImage> = sqlx::query_as(
                 "SELECT id, product_id, url, alt_text, sort_order, is_primary FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC"
             )
@@ -146,7 +147,7 @@ pub async fn get_product_by_slug(
                (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
                p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
                p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-               p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
+               p.story, p.macro_detail, p.benefits, p.dosage,
                p.wa_message_template, p.is_featured,
                p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
@@ -159,6 +160,7 @@ pub async fn get_product_by_slug(
 
     match product {
         Some(mut p) => {
+            p.discount_label = discount_label(p.price, p.price_compare);
             let images: Vec<crate::models::ProductImage> = sqlx::query_as(
                 "SELECT id, product_id, url, alt_text, sort_order, is_primary FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC"
             )
@@ -192,7 +194,7 @@ pub async fn get_products_by_category_slug(
             (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
             p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
             p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-            p.story, p.macro_detail, p.benefits, p.dosage, p.discount_label,
+            p.story, p.macro_detail, p.benefits, p.dosage,
             p.wa_message_template, p.is_featured,
             p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
         FROM products p
@@ -203,6 +205,7 @@ pub async fn get_products_by_category_slug(
     )
     .bind(slug)
     .fetch_all(pool).await.unwrap_or_default();
+    let products: Vec<Product> = products.into_iter().map(Product::with_computed_discount).collect();
 
     Json(ApiResponse::success(products))
 }
@@ -225,10 +228,10 @@ pub async fn create_product(
             name, category_id, price, price_compare, stock, sku, slug, weight_gram,
             description, subtitle, rating, reviews_count, sold_count, certifications,
             variants_chips, ingredients, how_to_use, story, macro_detail,
-            benefits, dosage, discount_label, wa_message_template, is_featured,
+            benefits, dosage, wa_message_template, is_featured,
             product_type, colors, sizes, bpom_number, net_weight, expiry_info
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
            RETURNING id"#
     )
     .bind(&payload.name)
@@ -252,7 +255,6 @@ pub async fn create_product(
     .bind(&payload.macro_detail)
     .bind(&payload.benefits)
     .bind(&payload.dosage)
-    .bind(&payload.discount_label)
     .bind(&payload.wa_message_template)
     .bind(payload.is_featured.unwrap_or(false))
     .bind(payload.product_type.clone().unwrap_or_else(|| "general".to_string()))
@@ -332,18 +334,17 @@ pub async fn update_product(
                macro_detail = COALESCE($17, macro_detail),
                benefits    = COALESCE($18, benefits),
                dosage      = COALESCE($19, dosage),
-               discount_label = COALESCE($20, discount_label),
-               wa_message_template = COALESCE($21, wa_message_template),
-               slug        = COALESCE($22, slug),
-               weight_gram = COALESCE($23, weight_gram),
-               is_featured = COALESCE($24, is_featured),
-               product_type = COALESCE($25, product_type),
-               colors      = COALESCE($26, colors),
-               sizes       = COALESCE($27, sizes),
-               bpom_number = COALESCE($28, bpom_number),
-               net_weight  = COALESCE($29, net_weight),
-               expiry_info = COALESCE($30, expiry_info)
-           WHERE id = $31"#
+               wa_message_template = COALESCE($20, wa_message_template),
+               slug        = COALESCE($21, slug),
+               weight_gram = COALESCE($22, weight_gram),
+               is_featured = COALESCE($23, is_featured),
+               product_type = COALESCE($24, product_type),
+               colors      = COALESCE($25, colors),
+               sizes       = COALESCE($26, sizes),
+               bpom_number = COALESCE($27, bpom_number),
+               net_weight  = COALESCE($28, net_weight),
+               expiry_info = COALESCE($29, expiry_info)
+           WHERE id = $30"#
     )
     .bind(&payload.name)
     .bind(payload.category_id)
@@ -364,7 +365,6 @@ pub async fn update_product(
     .bind(&payload.macro_detail)
     .bind(&payload.benefits)
     .bind(&payload.dosage)
-    .bind(&payload.discount_label)
     .bind(&payload.wa_message_template)
     .bind(&payload.slug)
     .bind(payload.weight_gram)
