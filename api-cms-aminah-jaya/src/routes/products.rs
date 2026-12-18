@@ -1,12 +1,56 @@
 use axum::{
     extract::{Path, State, Query},
     http::StatusCode,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     Json,
 };
 use uuid::Uuid;
-use crate::models::{discount_label, Product, CreateProductPayload, UpdateProductPayload, ApiResponse, PaginationQuery, PaginationMeta};
+use crate::routes::flash_sales::FLASH_SALE_JOIN;
+use crate::models::{Product, ProductImage, CreateProductPayload, UpdateProductPayload, ApiResponse, PaginationQuery, PaginationMeta};
 use crate::state::AppState;
+
+/// The storefront/CMS view of a product, with the price of a running flash sale if there is one.
+/// `tail` is the WHERE/ORDER BY part; the product row is `p`, its category `c`.
+fn product_query(tail: &str) -> String {
+    format!(
+        r#"
+        SELECT
+            p.id, p.name, p.slug, p.weight_gram, p.description, p.category_id,
+            COALESCE(c.name, 'Uncategorized') AS category_name,
+            p.price::FLOAT8, p.price_compare::FLOAT8, p.stock,
+            CASE
+                WHEN p.stock <= 0    THEN 'Out of Stock'
+                WHEN p.stock <= 15   THEN 'Low Stock'
+                ELSE                      'In Stock'
+            END AS status,
+            p.sku,
+            (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
+            p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
+            p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
+            p.story, p.macro_detail, p.benefits, p.dosage,
+            p.wa_message_template, p.is_featured,
+            p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info,
+            p.created_at,
+            flash.sale_price AS flash_price,
+            flash.remaining AS flash_stock,
+            flash.end_at AS flash_ends_at
+        FROM products p
+        LEFT JOIN categories c ON c.id = p.category_id
+        {FLASH_SALE_JOIN}
+        {tail}
+        "#
+    )
+}
+
+async fn product_images(pool: &sqlx::PgPool, product_id: Uuid) -> Vec<ProductImage> {
+    sqlx::query_as(
+        "SELECT id, product_id, url, alt_text, sort_order, is_primary FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC"
+    )
+    .bind(product_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
 
 /// GET /api/products
 pub async fn list_products(
@@ -22,56 +66,14 @@ pub async fn list_products(
         .await
         .unwrap_or(0);
 
-    let products: Vec<Product> = sqlx::query_as(
-        r#"
-        SELECT
-            p.id,
-            p.name,
-            p.slug,
-            p.weight_gram,
-            p.description,
-            p.category_id,
-            COALESCE(c.name, 'Uncategorized') AS category_name,
-            p.price::FLOAT8,
-            p.price_compare::FLOAT8,
-            p.stock,
-            CASE
-                WHEN p.stock = 0     THEN 'Out of Stock'
-                WHEN p.stock <= 15   THEN 'Low Stock'
-                ELSE                      'In Stock'
-            END AS status,
-            p.sku,
-            (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
-            p.subtitle,
-            p.rating::FLOAT8,
-            p.reviews_count,
-            p.sold_count,
-            p.certifications,
-            p.variants_chips,
-            p.ingredients,
-            p.how_to_use,
-            p.story,
-            p.macro_detail,
-            p.benefits,
-            p.dosage,
-            p.wa_message_template,
-            p.is_featured,
-            p.product_type,
-            p.colors,
-            p.sizes,
-            p.bpom_number,
-            p.net_weight,
-            p.expiry_info
-        FROM products p
-        LEFT JOIN categories c ON c.id = p.category_id
-        WHERE p.status != 'inactive'
-        ORDER BY p.name ASC
-        LIMIT $1 OFFSET $2
-        "#
-    )
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(pool).await.unwrap_or_default();
+    let sql = product_query("WHERE p.status != 'inactive' ORDER BY p.name ASC LIMIT $1 OFFSET $2");
+    let products: Vec<Product> = match sqlx::query_as(&sql).bind(limit).bind(offset).fetch_all(pool).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::error!("Failed to list products: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Gagal memuat produk", None))).into_response();
+        }
+    };
     let products: Vec<Product> = products.into_iter().map(Product::with_computed_discount).collect();
 
     let meta = PaginationMeta {
@@ -81,7 +83,22 @@ pub async fn list_products(
         items_per_page: limit,
     };
 
-    Json(ApiResponse::paginated(products, meta))
+    Json(ApiResponse::paginated(products, meta)).into_response()
+}
+
+async fn product_response(pool: &sqlx::PgPool, product: Result<Option<Product>, sqlx::Error>) -> Response {
+    match product {
+        Ok(Some(p)) => {
+            let mut p = p.with_computed_discount();
+            p.images = product_images(pool, p.id).await;
+            (StatusCode::OK, Json(ApiResponse::success(p))).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, Json(ApiResponse::error("Product not found", None))).into_response(),
+        Err(e) => {
+            tracing::error!("Failed to load product: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Gagal memuat produk", None))).into_response()
+        }
+    }
 }
 
 /// GET /api/products/:id
@@ -89,89 +106,19 @@ pub async fn get_product(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> impl IntoResponse {
-    let pool = &state.pool;
-    let product: Option<Product> = sqlx::query_as(
-        r#"
-        SELECT p.id, p.name, p.slug, p.weight_gram, p.description, p.category_id,
-               COALESCE(c.name, 'Uncategorized') AS category_name,
-               p.price::FLOAT8, p.price_compare::FLOAT8, p.stock,
-               CASE WHEN p.stock = 0 THEN 'Out of Stock'
-                    WHEN p.stock <= 15 THEN 'Low Stock'
-                    ELSE 'In Stock' END AS status,
-               p.sku,
-               (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
-               p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
-               p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-               p.story, p.macro_detail, p.benefits, p.dosage,
-               p.wa_message_template, p.is_featured,
-               p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
-        FROM products p
-        LEFT JOIN categories c ON c.id = p.category_id
-        WHERE p.id = $1
-        "#
-    )
-    .bind(id)
-    .fetch_optional(pool).await.unwrap_or(None);
-
-    match product {
-        Some(mut p) => {
-            p.discount_label = discount_label(p.price, p.price_compare);
-            let images: Vec<crate::models::ProductImage> = sqlx::query_as(
-                "SELECT id, product_id, url, alt_text, sort_order, is_primary FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC"
-            )
-            .bind(id)
-            .fetch_all(pool).await.unwrap_or_default();
-            
-            p.images = images;
-            (StatusCode::OK, Json(ApiResponse::success(serde_json::to_value(p).unwrap()))).into_response()
-        },
-        None => (StatusCode::NOT_FOUND, Json(ApiResponse::error("Product not found", None))).into_response(),
-    }
+    let sql = product_query("WHERE p.id = $1");
+    let product = sqlx::query_as(&sql).bind(id).fetch_optional(&state.pool).await;
+    product_response(&state.pool, product).await
 }
 
-/// GET /api/products/slug/:slug
+/// GET /api/products/slug/:slug (storefront: a deleted product is gone)
 pub async fn get_product_by_slug(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> impl IntoResponse {
-    let pool = &state.pool;
-    let product: Option<Product> = sqlx::query_as(
-        r#"
-        SELECT p.id, p.name, p.slug, p.weight_gram, p.description, p.category_id,
-               COALESCE(c.name, 'Uncategorized') AS category_name,
-               p.price::FLOAT8, p.price_compare::FLOAT8, p.stock,
-               CASE WHEN p.stock = 0 THEN 'Out of Stock'
-                    WHEN p.stock <= 15 THEN 'Low Stock'
-                    ELSE 'In Stock' END AS status,
-               p.sku,
-               (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
-               p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
-               p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-               p.story, p.macro_detail, p.benefits, p.dosage,
-               p.wa_message_template, p.is_featured,
-               p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
-        FROM products p
-        LEFT JOIN categories c ON c.id = p.category_id
-        WHERE p.slug = $1
-        "#
-    )
-    .bind(slug)
-    .fetch_optional(pool).await.unwrap_or(None);
-
-    match product {
-        Some(mut p) => {
-            p.discount_label = discount_label(p.price, p.price_compare);
-            let images: Vec<crate::models::ProductImage> = sqlx::query_as(
-                "SELECT id, product_id, url, alt_text, sort_order, is_primary FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC"
-            )
-            .bind(p.id)
-            .fetch_all(pool).await.unwrap_or_default();
-            
-            p.images = images;
-            (StatusCode::OK, Json(ApiResponse::success(serde_json::to_value(p).unwrap()))).into_response()
-        },
-        None => (StatusCode::NOT_FOUND, Json(ApiResponse::error("Product not found", None))).into_response(),
-    }
+    let sql = product_query("WHERE p.slug = $1 AND p.status != 'inactive'");
+    let product = sqlx::query_as(&sql).bind(slug).fetch_optional(&state.pool).await;
+    product_response(&state.pool, product).await
 }
 
 /// GET /api/categories/slug/:slug/products
@@ -179,35 +126,17 @@ pub async fn get_products_by_category_slug(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> impl IntoResponse {
-    let pool = &state.pool;
-
-    let products: Vec<Product> = sqlx::query_as(
-        r#"
-        SELECT
-            p.id, p.name, p.slug, p.weight_gram, p.description, p.category_id,
-            COALESCE(c.name, 'Uncategorized') AS category_name,
-            p.price::FLOAT8, p.price_compare::FLOAT8, p.stock,
-            CASE WHEN p.stock = 0 THEN 'Out of Stock'
-                 WHEN p.stock <= 15 THEN 'Low Stock'
-                 ELSE 'In Stock' END AS status,
-            p.sku,
-            (SELECT url FROM product_images WHERE product_id = p.id ORDER BY sort_order ASC LIMIT 1) AS thumbnail_url,
-            p.subtitle, p.rating::FLOAT8, p.reviews_count, p.sold_count,
-            p.certifications, p.variants_chips, p.ingredients, p.how_to_use,
-            p.story, p.macro_detail, p.benefits, p.dosage,
-            p.wa_message_template, p.is_featured,
-            p.product_type, p.colors, p.sizes, p.bpom_number, p.net_weight, p.expiry_info
-        FROM products p
-        LEFT JOIN categories c ON c.id = p.category_id
-        WHERE c.slug = $1 AND p.status != 'inactive'
-        ORDER BY p.name ASC
-        "#
-    )
-    .bind(slug)
-    .fetch_all(pool).await.unwrap_or_default();
+    let sql = product_query("WHERE c.slug = $1 AND p.status != 'inactive' ORDER BY p.name ASC");
+    let products: Vec<Product> = match sqlx::query_as(&sql).bind(slug).fetch_all(&state.pool).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::error!("Failed to list category products: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse::error("Gagal memuat produk", None))).into_response();
+        }
+    };
     let products: Vec<Product> = products.into_iter().map(Product::with_computed_discount).collect();
 
-    Json(ApiResponse::success(products))
+    Json(ApiResponse::success(products)).into_response()
 }
 
 /// POST /api/products

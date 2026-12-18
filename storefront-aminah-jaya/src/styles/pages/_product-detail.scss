@@ -958,105 +958,6 @@
   border-bottom: none;
 }
 
-/* Reviews Summary */
-.review-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 40px;
-  align-items: center;
-  background: var(--sand);
-  padding: 40px;
-  border-radius: 24px;
-  margin-bottom: 40px;
-}
-
-.score-big {
-  font-size: 4rem;
-  font-weight: 700;
-  color: var(--green-700);
-  line-height: 1;
-}
-
-.review-bars {
-  flex: 1;
-  min-width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.bar-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.bar-track {
-  flex: 1;
-  height: 8px;
-  background: var(--white);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  background: var(--green-500);
-}
-
-.bar-label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  width: 30px;
-}
-
-/* Related Products */
-.related-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 20px;
-}
-
-.related-card {
-  background: var(--white);
-  border-radius: 20px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  transition: all 0.3s;
-}
-
-.related-card:hover {
-  transform: translateY(-5px);
-  box-shadow: var(--shadow-md);
-}
-
-.related-img {
-  aspect-ratio: 1;
-  background: var(--sand);
-  overflow: hidden;
-}
-
-.related-img img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.related-body {
-  padding: 20px;
-}
-
-.related-name {
-  font-weight: 600;
-  margin-bottom: 8px;
-  color: var(--ink);
-}
-
-.related-price {
-  font-weight: 700;
-  color: var(--green-700);
-}
-
 /* Product Detail Page Inline CSS Extracted Helpers */
 .pd-cert-label {
   font-size: 0.8rem;
@@ -1311,17 +1212,40 @@
   background: var(--green-800);
 }
 
-.pd-loading-container {
-  height: 80vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.pd-main-img .pd-main-placeholder {
+  object-fit: contain;
+  padding: 28%;
+  opacity: 0.35;
 }
 
-.pd-error-container {
+.pd-missing {
+  padding-top: 80px;
+  padding-bottom: 120px;
   text-align: center;
-  color: var(--muted);
-  font-size: 1.2rem;
+}
+
+.pd-desc-text {
+  white-space: pre-line;
+}
+
+.pd-contact-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.pd-flash {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fdecec;
+  color: #a3141a;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .breadcrumb-chevron {
@@ -1422,99 +1346,8 @@
   margin: 8px 5px 35px 5px;
 }
 
-.pd-section-reviews {
-  background: var(--white) !important;
-}
-
-.pd-review-summary-col {
-  text-align: center;
-}
-
-.stars-centered {
-  justify-content: center;
-  margin: 10px 0;
-}
-
-.pd-review-total {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.pd-review-bar-percent {
-  font-size: 0.8rem;
-  width: 40px;
-}
-
-.pd-reviews-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 20px;
-}
-
-.pd-review-card {
-  padding: 30px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--green-500);
-}
-
-.pd-review-user-row {
-  display: flex;
-  gap: 15px;
-  margin-bottom: 15px;
-}
-
-.pd-review-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--green-100);
-  color: var(--green-700);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-}
-
-.pd-review-user-name {
-  font-weight: 700;
-}
-
-.pd-review-user-date {
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-
-.pd-review-text {
-  font-size: 0.9rem;
-  color: var(--ink-light);
-  line-height: 1.6;
-}
-
-.pd-review-tag {
-  margin-top: 15px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--green-500);
-}
-
 .pd-title-related {
   margin-bottom: 40px;
-}
-
-.pd-related-rating {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 10px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.pd-related-star {
-  color: #e8a020;
-  font-size: 1rem;
-  font-variation-settings: "FILL" 1;
 }
 
 .toast-inner {

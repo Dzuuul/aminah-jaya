@@ -27,3 +27,20 @@ export const refetchCartCount = async () => {
 };
 
 export { cartCount, setCartCount, cartItems, setCartItems, cartLoading };
+
+/** Alasan barang ini belum bisa di-checkout, atau null bila tidak ada masalah. */
+export const cartItemProblem = (item: CartItem, items: CartItem[]) => {
+  if (!item.product_available) return "Sudah tidak dijual. Hapus dari keranjang.";
+  if (item.product_stock <= 0) return "Stok habis. Hapus dari keranjang.";
+  // Semua varian satu produk memakai stok yang sama.
+  const wanted = items
+    .filter((other) => other.product_id === item.product_id)
+    .reduce((sum, other) => sum + other.quantity, 0);
+  return wanted > item.product_stock ? `Stok tinggal ${item.product_stock}. Kurangi jumlahnya.` : null;
+};
+
+/** Masih boleh ditambah satu lagi? */
+export const canAddOne = (item: CartItem, items: CartItem[]) =>
+  items
+    .filter((other) => other.product_id === item.product_id)
+    .reduce((sum, other) => sum + other.quantity, 0) < item.product_stock;

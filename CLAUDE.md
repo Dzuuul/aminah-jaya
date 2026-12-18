@@ -54,6 +54,10 @@ Signature Duitku memakai **HMAC-SHA256**, bukan MD5 seperti pada `prompt.md` (do
 
 **Arah balik.** api-cms memanggil api-integrasi lewat `src/integrasi.rs` (`IntegrasiClient::from_env()`, env `INTEGRASI_API_URL`) untuk tracking Biteship — dipakai di `routes/shipping.rs`.
 
+**Stok pesanan.** `src/stock.rs` (api-cms): `reserve` memotong stok produk, kuota flash sale, dan satu pemakaian kupon; `release` mengembalikannya. `orders.stock_deducted_at` mencatat apakah pesanan sedang menahan stok, jadi keduanya aman dipanggil dua kali. Panggil di dalam transaksi yang membuat pesanan atau mengubah statusnya (`customer_orders.rs`, `orders.rs`, `webhook.rs`); jangan mengubah `products.stock` langsung untuk urusan pesanan. Harga keranjang dan checkout berasal dari satu query: `cart::cart_query()`.
+
+**Reset password customer.** `POST /api/customer/password/forgot` membuat token bertanda tangan lalu meminta api-integrasi mengirim email (`POST /api/emails/password-reset`, dijaga `Bearer WEBHOOK_SECRET`). Tautannya memakai `STOREFRONT_URL` (default `https://aminahjaya.com`). Selama `WEBHOOK_SECRET` kosong, endpoint ini membalas 503 dan storefront mengarahkan pelanggan ke WhatsApp.
+
 **Konfigurasi.** api-integrasi memuat semua env sekali di `config/env.rs` (`Config::load()`) dan menyebarkannya sebagai `State<Arc<Config>>`; tambahkan env baru di struct itu, bukan `std::env::var` tersebar. api-cms sebaliknya membaca env langsung di titik pakai, dengan state minimal (`state.rs`: pool, s3_client, r2_bucket, r2_public_url).
 
 ## Konvensi api-cms
@@ -72,6 +76,7 @@ Signature Duitku memakai **HMAC-SHA256**, bukan MD5 seperti pada `prompt.md` (do
 ## Konvensi Frontend
 
 - SolidStart file-based routing di `src/routes/`. `cms-aminah-jaya` memakai `ssr: false` (SPA) — hindari kode yang mengandalkan SSR di sana; storefront & landing page SSR aktif, jadi akses `window`/`localStorage` harus dijaga `typeof window !== "undefined"`.
+- Storefront merender dengan mode `async` (`entry-server.tsx`): HTML dikirim setelah data siap supaya title, meta OG, dan status 404 benar. Data publik diambil lewat `publicRequest` di `src/lib/catalog.ts` (ada timeout di server). Resource yang butuh token customer harus hanya jalan di browser (source `typeof window !== "undefined"`); kalau ikut jalan di server, hasil kosongnya terbawa saat hydration.
 - **Tidak ada Tailwind.** `cms-aminah-jaya` pakai CSS custom properties + kelas tulis tangan di `src/app.css` (~2.5k baris); `storefront-aminah-jaya` pakai SCSS berlapis di `src/styles/` (`base/`, `components/`, `pages/`) yang di-`@use` dari `src/app.scss`. Beberapa komponen CMS (mis. `Layout.tsx`) masih memakai kelas bergaya Tailwind (`fixed inset-0 z-40 lg:hidden`) yang tidak terdefinisi di mana pun dan tidak berefek — jangan menirunya.
 - State global memakai signal-module sederhana di `src/lib/*-store.ts` (`cart-store`, `auth-store`, `legal-store`, `sidebarStore`, `searchStore`, `toast`), bukan library store eksternal.
 - Bahasa UI: Indonesia; format uang lewat `formatCurrency` (`Intl.NumberFormat("id-ID", IDR)`).

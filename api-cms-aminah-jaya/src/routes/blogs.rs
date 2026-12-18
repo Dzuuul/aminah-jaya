@@ -1,35 +1,52 @@
 use axum::{
     extract::{Path, State, Query},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     Json,
 };
 use crate::models::{ApiResponse, Blog, CreateBlogPayload, PaginationQuery, PaginationMeta};
 use crate::state::AppState;
 use uuid::Uuid;
 
+/// Articles a visitor may read. Drafts and scheduled articles are for the CMS only.
+const PUBLISHED: &str = "(b.is_published AND (b.published_at IS NULL OR b.published_at <= NOW()))";
+
+async fn is_admin(state: &AppState, headers: &HeaderMap) -> Result<bool, (StatusCode, String)> {
+    crate::auth::admin_from_headers(&state.pool, headers)
+        .await
+        .map(|admin| admin.is_some())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+/// GET /api/blogs: every article for an admin token, only the published ones otherwise.
 pub async fn list_blogs(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(pagination): Query<PaginationQuery>,
 ) -> Result<Json<ApiResponse<Vec<Blog>>>, (StatusCode, String)> {
     let limit = pagination.limit();
     let offset = pagination.offset();
+    let all = is_admin(&state, &headers).await?;
 
-    let blogs = sqlx::query_as::<_, Blog>(
+    let sql = format!(
         r#"
         SELECT b.id, b.title, b.slug, b.excerpt, b.content, b.image_url, b.cta_product_id, b.author_id, b.is_published, b.published_at, b.created_at, b.updated_at,
-               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price
+               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price, p.slug as cta_product_slug
         FROM blogs b
-        LEFT JOIN products p ON p.id = b.cta_product_id
-        ORDER BY b.created_at DESC LIMIT $1 OFFSET $2
+        LEFT JOIN products p ON p.id = b.cta_product_id AND p.status != 'inactive'
+        WHERE $3 OR {PUBLISHED}
+        ORDER BY COALESCE(b.published_at, b.created_at) DESC LIMIT $1 OFFSET $2
         "#
-    )
+    );
+    let blogs = sqlx::query_as::<_, Blog>(&sql)
     .bind(limit)
     .bind(offset)
+    .bind(all)
     .fetch_all(&state.pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM blogs")
+    let total: (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM blogs b WHERE $1 OR {PUBLISHED}"))
+        .bind(all)
         .fetch_one(&state.pool)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -45,16 +62,17 @@ pub async fn list_blogs(
 pub async fn get_latest_blogs(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<Blog>>>, (StatusCode, String)> {
-    let blogs = sqlx::query_as::<_, Blog>(
+    let sql = format!(
         r#"
         SELECT b.id, b.title, b.slug, b.excerpt, b.content, b.image_url, b.cta_product_id, b.author_id, b.is_published, b.published_at, b.created_at, b.updated_at,
-               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price
+               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price, p.slug as cta_product_slug
         FROM blogs b
-        LEFT JOIN products p ON p.id = b.cta_product_id
-        WHERE b.is_published = true
+        LEFT JOIN products p ON p.id = b.cta_product_id AND p.status != 'inactive'
+        WHERE {PUBLISHED}
         ORDER BY b.published_at DESC LIMIT 3
         "#
-    )
+    );
+    let blogs = sqlx::query_as::<_, Blog>(&sql)
     .fetch_all(&state.pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -98,18 +116,22 @@ pub async fn create_blog(
 
 pub async fn get_blog(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<Blog>>, (StatusCode, String)> {
-    let blog = sqlx::query_as::<_, Blog>(
+    let all = is_admin(&state, &headers).await?;
+    let sql = format!(
         r#"
         SELECT b.id, b.title, b.slug, b.excerpt, b.content, b.image_url, b.cta_product_id, b.author_id, b.is_published, b.published_at, b.created_at, b.updated_at,
-               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price
+               p.name as cta_product_name, p.price::FLOAT8 as cta_product_price, p.slug as cta_product_slug
         FROM blogs b
-        LEFT JOIN products p ON p.id = b.cta_product_id
-        WHERE b.id = $1
+        LEFT JOIN products p ON p.id = b.cta_product_id AND p.status != 'inactive'
+        WHERE b.id = $1 AND ($2 OR {PUBLISHED})
         "#
-    )
+    );
+    let blog = sqlx::query_as::<_, Blog>(&sql)
     .bind(id)
+    .bind(all)
     .fetch_one(&state.pool)
     .await
     .map_err(|_| (StatusCode::NOT_FOUND, "Blog not found".to_string()))?;

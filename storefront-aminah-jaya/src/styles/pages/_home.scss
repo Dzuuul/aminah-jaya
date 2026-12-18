@@ -506,17 +506,10 @@
 }
 
 .why-card {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--white);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 32px 26px;
-  transition: all 0.3s ease;
-}
-
-.why-card:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-4px);
 }
 
 .why-icon {
@@ -540,13 +533,13 @@
   font-family: "Lora", serif;
   font-size: 1.1rem;
   font-weight: 600;
-  color: var(--white);
+  color: var(--ink);
   margin-bottom: 10px;
 }
 
 .why-desc {
-  font-size: 0.875rem;
-  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.95rem;
+  color: var(--ink-light);
   line-height: 1.7;
 }
 

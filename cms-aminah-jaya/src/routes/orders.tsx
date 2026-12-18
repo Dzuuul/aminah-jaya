@@ -103,6 +103,32 @@ export default function Orders() {
     }
   };
 
+  const handleSaveTracking = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const order = selectedOrder();
+    if (!order) return;
+    const form = new FormData(e.currentTarget as HTMLFormElement);
+    const tracking_number = String(form.get("tracking_number") ?? "").trim();
+    const courier = String(form.get("courier") ?? "").trim();
+    if (!tracking_number) {
+      toast.error("Isi nomor resi terlebih dahulu");
+      return;
+    }
+    // A parcel with a receipt number is on its way, so an order still being packed moves on too.
+    const status = ["pending", "confirmed", "processing"].includes(order.status) ? "shipped" : order.status;
+    setIsUpdating(true);
+    try {
+      await updateOrderStatus(order.id, status, { tracking_number, courier });
+      toast.success(`Resi ${order.order_number} tersimpan`);
+      refetch();
+      setSelectedOrder(await getOrder(order.id));
+    } catch (err: any) {
+      toast.error(err.message || "Gagal menyimpan resi");
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   const handleMarkPaid = async () => {
     const order = selectedOrder();
     if (!order) return;
@@ -271,6 +297,47 @@ export default function Orders() {
                   </Show>
                 </div>
               </div>
+
+              <hr style={{ border: "none", "border-top": "1px solid var(--color-border)", margin: "0.5rem 0" }} />
+
+              {/* Shipping */}
+              <Show when={order().shipping}>
+                {(shipping) => (
+                  <div style={{ display: "flex", "flex-direction": "column", gap: "0.75rem" }}>
+                    <div style={{ "font-size": "0.75rem", "font-weight": "700", color: "var(--color-muted)", "text-transform": "uppercase" }}>Pengiriman</div>
+                    <div style={{ "font-size": "0.95rem", color: "var(--color-ink)", "line-height": 1.5 }}>
+                      <div>{shipping().address || "Alamat tidak tercatat"}</div>
+                      <div style={{ color: "var(--color-ink-light)" }}>
+                        {[shipping().city, shipping().province, shipping().postal_code].filter(Boolean).join(", ")}
+                      </div>
+                      <div style={{ "margin-top": "0.25rem" }}>
+                        {[shipping().courier?.toUpperCase(), shipping().courier_service].filter(Boolean).join(" ") || "Kurir belum dipilih"}
+                        {" · Ongkir "}{formatCurrency(shipping().cost)}
+                        <Show when={shipping().payment_method === "cod"}>{" · COD"}</Show>
+                      </div>
+                      <Show when={shipping().notes}>
+                        <div style={{ "margin-top": "0.25rem" }}>Catatan: {shipping().notes}</div>
+                      </Show>
+                    </div>
+                    <form onSubmit={handleSaveTracking} style={{ display: "flex", gap: "0.75rem", "flex-wrap": "wrap", "align-items": "flex-end" }}>
+                      <div style={{ flex: "1 1 7rem" }}>
+                        <label class="form-label" for="order-courier">Kurir</label>
+                        <input id="order-courier" name="courier" class="form-input" maxlength={100} value={shipping().courier ?? ""} />
+                      </div>
+                      <div style={{ flex: "2 1 11rem" }}>
+                        <label class="form-label" for="order-tracking">Nomor resi</label>
+                        <input id="order-tracking" name="tracking_number" class="form-input" maxlength={100} value={shipping().tracking_number ?? ""} />
+                      </div>
+                      <button type="submit" class="btn btn-primary" disabled={isUpdating() || ["cancelled", "refunded"].includes(order().status)}>
+                        Simpan Resi
+                      </button>
+                    </form>
+                    <p style={{ "font-size": "0.8rem", color: "var(--color-muted)", margin: 0 }}>
+                      Pelanggan melihat resi ini di halaman pesanannya. Pesanan yang belum dikirim otomatis pindah ke "Dikirim".
+                    </p>
+                  </div>
+                )}
+              </Show>
 
               <hr style={{ border: "none", "border-top": "1px solid var(--color-border)", margin: "0.5rem 0" }} />
 

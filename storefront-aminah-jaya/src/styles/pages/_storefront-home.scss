@@ -781,6 +781,22 @@ $bp-lg: 1024px;
   opacity: 0.35;
 }
 
+.pcard__tag {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--red-sale);
+  color: var(--white);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.pcard__tag--out {
+  background: rgba(27, 28, 28, 0.82);
+}
+
 .pcard__body {
   display: flex;
   flex-direction: column;

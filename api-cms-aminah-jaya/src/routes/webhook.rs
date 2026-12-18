@@ -9,7 +9,12 @@ use serde::Deserialize;
 use std::env;
 use std::str::FromStr;
 
-use crate::{auth::constant_time_eq, models::ApiResponse, state::AppState};
+use uuid::Uuid;
+
+use crate::{
+    auth::constant_time_eq, models::ApiResponse, routes::customer_orders::notify_admin,
+    state::AppState,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct DuitkuWebhookPayload {
@@ -108,18 +113,28 @@ pub async fn handle_duitku_webhook(
     }
 
     // Guard payment_status = 'unpaid' di WHERE clause juga sebagai proteksi race condition
-    // kalau dua callback datang nyaris bersamaan.
-    let result = sqlx::query(
-        "UPDATE orders SET payment_status = 'paid', status = 'processing'::order_status WHERE order_number = $1 AND payment_status = 'unpaid'"
+    // kalau dua callback datang nyaris bersamaan. Pesanan yang sudah dibatalkan tetap dicatat
+    // lunas (uangnya memang masuk), tapi tidak diproses: stoknya sudah dilepas, jadi admin yang
+    // harus mengembalikan dana.
+    let result: Result<Option<(Uuid, bool)>, sqlx::Error> = sqlx::query_as(
+        r#"UPDATE orders
+           SET payment_status = 'paid',
+               status = CASE WHEN status IN ('pending', 'confirmed') THEN 'processing'::order_status ELSE status END,
+               updated_at = NOW()
+           WHERE order_number = $1 AND payment_status = 'unpaid'
+           RETURNING id, status = 'cancelled'"#,
     )
     .bind(&payload.order_number)
-    .execute(pool)
+    .fetch_optional(pool)
     .await;
 
     match result {
-        Ok(res) => {
-            if res.rows_affected() > 0 {
-                tracing::info!(order_number = %payload.order_number, "Order status updated via webhook");
+        Ok(updated) => {
+            if let Some((order_id, cancelled)) = updated {
+                tracing::info!(order_number = %payload.order_number, cancelled, "Order status updated via webhook");
+                if let Err(e) = notify_payment(pool, order_id, &payload.order_number, cancelled).await {
+                    tracing::error!(error = %e, order_number = %payload.order_number, "Gagal menyimpan notifikasi pembayaran");
+                }
                 (StatusCode::OK, Json(ApiResponse::success(serde_json::json!({ "message": "OK" }))))
                     .into_response()
             } else {
@@ -139,4 +154,22 @@ pub async fn handle_duitku_webhook(
                 .into_response()
         }
     }
+}
+
+async fn notify_payment(
+    pool: &sqlx::PgPool,
+    order_id: Uuid,
+    order_number: &str,
+    cancelled: bool,
+) -> Result<(), sqlx::Error> {
+    let (title, message) = if cancelled {
+        (
+            "Pembayaran untuk pesanan batal",
+            format!("{order_number} dibayar setelah dibatalkan. Kembalikan dana pelanggan."),
+        )
+    } else {
+        ("Pembayaran diterima", format!("{order_number} sudah dibayar dan siap diproses."))
+    };
+    let mut conn = pool.acquire().await?;
+    notify_admin(&mut conn, order_id, title, &message).await
 }

@@ -651,3 +651,16 @@
   border-radius: 50px;
   font-weight: 700;
 }
+
+.cart-item-old-price {
+  font-size: 0.85em;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.cart-item-problem {
+  margin: 4px 0 8px;
+  color: var(--red-sale);
+  font-size: 0.88rem;
+  font-weight: 600;
+}

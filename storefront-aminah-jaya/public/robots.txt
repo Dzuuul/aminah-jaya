@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /cart
+Disallow: /checkout
+Disallow: /favorites
+Disallow: /profile
+Disallow: /reset-password
+Disallow: /success
+
+Sitemap: https://aminahjaya.com/sitemap.xml

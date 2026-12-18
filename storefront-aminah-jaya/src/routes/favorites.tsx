@@ -1,6 +1,8 @@
 import { createSignal, createResource, For, Show, Suspense, onMount } from "solid-js";
+import { Title } from "@solidjs/meta";
 import { A, useNavigate } from "@solidjs/router";
-import { getFavorites, removeFavorite, getFavoriteFolders, addToCart, formatCurrency, CustomerFavorite } from "~/lib/api";
+import { getFavorites, removeFavorite, getFavoriteFolders, addToCart, formatCurrency, isUnauthorized } from "~/lib/api";
+import { endSession } from "~/lib/auth-store";
 import { refetchCartCount } from "~/lib/cart-store";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
@@ -11,8 +13,19 @@ export default function Favorites() {
   const [favorites, { mutate, refetch }] = createResource(
     () => typeof window !== "undefined",
     async (isClient) => {
-      if (!isClient) return [];
-      return await getFavorites();
+      if (!isClient || !localStorage.getItem("customer_token")) return [];
+      try {
+        return await getFavorites();
+      } catch (e) {
+        if (isUnauthorized(e)) {
+          endSession();
+          navigate("/login?redirect=/favorites");
+        } else {
+          console.error("Gagal memuat wishlist", e);
+          triggerToast("Wishlist belum bisa dimuat. Muat ulang halaman ini.");
+        }
+        return [];
+      }
     }
   );
   const [folders, setFolders] = createSignal<string[]>([]);
@@ -88,6 +101,7 @@ export default function Favorites() {
 
   return (
     <div class="min-h-screen bg-[#fcfcfc]">
+      <Title>Wishlist | Aminah Jaya</Title>
       <Navbar />
       
       <main class="pd-container" style="padding-top: 40px; padding-bottom: 80px; min-height: 70vh;">
@@ -138,7 +152,7 @@ export default function Favorites() {
                     {/* Thumbnail Image */}
                     <div style="position: relative; aspect-ratio: 1/1; background: var(--sand); overflow: hidden;">
                       <img 
-                        src={item.product_thumbnail || "/placeholder.jpg"} 
+                        src={item.product_thumbnail || "/home/logo.webp"} 
                         alt={item.product_name} 
                         style="width: 100%; height: 100%; object-fit: cover;"
                       />

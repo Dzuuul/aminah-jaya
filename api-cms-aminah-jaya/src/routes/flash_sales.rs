@@ -7,6 +7,23 @@ use crate::models::{ApiResponse, FlashSale, FlashSaleItem, CreateFlashSalePayloa
 use crate::state::AppState;
 use uuid::Uuid;
 
+/// The flash-sale line a product `p` is currently sold under, as `flash` (all NULL if none): the
+/// sale is running, quota is left and the price beats the normal one. Cart, checkout and catalog
+/// all join through this, so the price shown is the price charged.
+pub const FLASH_SALE_JOIN: &str = r#"
+    LEFT JOIN LATERAL (
+        SELECT fsi.id, fsi.sale_price::FLOAT8 AS sale_price,
+               fsi.stock_limit - fsi.sold_count AS remaining, fs.end_at
+        FROM flash_sale_items fsi
+        JOIN flash_sales fs ON fs.id = fsi.flash_sale_id
+        WHERE fsi.product_id = p.id
+          AND fs.is_active AND fs.start_at <= NOW() AND fs.end_at >= NOW()
+          AND fsi.sold_count < fsi.stock_limit
+          AND fsi.sale_price < p.price
+        ORDER BY fsi.sale_price ASC
+        LIMIT 1
+    ) flash ON TRUE"#;
+
 pub async fn list_flash_sales(
     State(state): State<AppState>,
     Query(pagination): Query<PaginationQuery>,
@@ -86,7 +103,7 @@ pub async fn get_flash_sale(
 
     let items = sqlx::query_as::<_, FlashSaleItem>(
         "SELECT fsi.id, fsi.flash_sale_id, fsi.product_id, fsi.sale_price::FLOAT8, fsi.stock_limit, fsi.sold_count, fsi.sort_order, 
-         p.name as product_name, p.price::FLOAT8 as original_price,
+         p.name as product_name, p.slug as product_slug, p.price::FLOAT8 as original_price,
          (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = true LIMIT 1) as product_thumbnail
          FROM flash_sale_items fsi
          JOIN products p ON p.id = fsi.product_id
@@ -135,11 +152,11 @@ pub async fn get_active_flash_sale(
     if let Some(sale) = sale {
         let items = sqlx::query_as::<_, FlashSaleItem>(
             "SELECT fsi.id, fsi.flash_sale_id, fsi.product_id, fsi.sale_price::FLOAT8, fsi.stock_limit, fsi.sold_count, fsi.sort_order,
-             p.name as product_name, p.price::FLOAT8 as original_price,
+             p.name as product_name, p.slug as product_slug, p.price::FLOAT8 as original_price,
              (SELECT url FROM product_images WHERE product_id = p.id AND is_primary = true LIMIT 1) as product_thumbnail
              FROM flash_sale_items fsi
              JOIN products p ON p.id = fsi.product_id
-             WHERE fsi.flash_sale_id = $1
+             WHERE fsi.flash_sale_id = $1 AND p.status != 'inactive'
              ORDER BY fsi.sort_order ASC"
         )
         .bind(sale.id)

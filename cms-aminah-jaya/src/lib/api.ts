@@ -460,14 +460,33 @@ export interface Order {
   payment_status: string;
   ordered_at: string;
   items?: OrderItem[];
+  /** Only in the detail response (`getOrder`). */
+  shipping?: OrderShipping | null;
+}
+
+export interface OrderShipping {
+  address: string | null;
+  city: string | null;
+  province: string | null;
+  postal_code: string | null;
+  courier: string | null;
+  courier_service: string | null;
+  tracking_number: string | null;
+  cost: number;
+  notes: string | null;
+  payment_method: string | null;
 }
 
 export const getOrders = (page = 1, limit = 10) => fetchApiPaginated<Order[]>(`/orders?page=${page}&limit=${limit}`);
 export const getOrder = (id: string) => fetchApi<Order>(`/orders/${id}`);
-export const updateOrderStatus = (id: string, status: string) =>
+export const updateOrderStatus = (
+  id: string,
+  status: string,
+  shipment?: { tracking_number: string; courier: string }
+) =>
   fetchApi<void>(`/orders/${id}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status })
+    body: JSON.stringify({ status, ...shipment })
   });
 
 /** Manual payment confirmation: payment_status → paid, a waiting order moves to processing. */

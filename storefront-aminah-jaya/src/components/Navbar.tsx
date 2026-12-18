@@ -21,11 +21,12 @@ import {
   LogOut,
   MessageCircle,
 } from "lucide-solid";
-import { getMeCustomer, formatCurrency } from "~/lib/api";
+import { getMeCustomer, formatCurrency, isUnauthorized } from "~/lib/api";
 import {
   setShowLoginModal,
   customerProfile,
   setCustomerProfile,
+  endSession,
 } from "~/lib/auth-store";
 import { cartCount, refetchCartCount, cartItems } from "~/lib/cart-store";
 import { WA_HELP_URL, categoryHref } from "~/lib/store-info";
@@ -34,6 +35,7 @@ import {
   fetchCatalogCategories,
   fetchCollections,
   fetchActiveFlashSale,
+  sortProducts,
 } from "~/lib/catalog";
 
 const truncate = (text: string, maxLength = 30) => {
@@ -64,10 +66,10 @@ export default function Navbar() {
   const isLoggedIn = () => !!customerProfile();
   const flashSaleName = () => activeFlashSale()?.sale?.name;
 
+  const newestProducts = () => sortProducts(products() || [], "newest").slice(0, 5);
+
   const handleLogout = () => {
-    localStorage.removeItem("customer_token");
-    localStorage.removeItem("customer_profile");
-    setCustomerProfile(null);
+    endSession();
     window.location.href = "/login";
   };
 
@@ -125,9 +127,8 @@ export default function Navbar() {
         const user = await getMeCustomer();
         setCustomerProfile(user);
       } catch (e) {
-        localStorage.removeItem("customer_token");
-        localStorage.removeItem("customer_profile");
-        setCustomerProfile(null);
+        // Hanya sesi yang ditolak API yang diakhiri; gangguan jaringan tidak mengeluarkan akun.
+        if (isUnauthorized(e)) endSession();
       }
     }
 
@@ -201,7 +202,7 @@ export default function Navbar() {
                     <div class="hdr-panel__col">
                       <p class="hdr-panel__title">Produk terbaru</p>
                       <ul class="hdr-text-list">
-                        <For each={(products() || []).slice(0, 5)}>
+                        <For each={newestProducts()}>
                           {(product: any) => (
                             <li>
                               <A href={`/product/${product.slug}`} title={product.name}>
@@ -288,7 +289,7 @@ export default function Navbar() {
                 <A href="/#promo" class="hdr-nav__link">Promo</A>
               </li>
               <li class="hdr-nav__item">
-                <A href="/#artikel" class="hdr-nav__link">Artikel</A>
+                <A href="/blog" class="hdr-nav__link">Artikel</A>
               </li>
               <li class="hdr-nav__item">
                 <A href="/#tentang" class="hdr-nav__link">Tentang</A>
@@ -528,7 +529,7 @@ export default function Navbar() {
               <A href="/#promo" onClick={closeDrawer}>Promo</A>
             </li>
             <li>
-              <A href="/#artikel" onClick={closeDrawer}>Artikel</A>
+              <A href="/blog" onClick={closeDrawer}>Artikel</A>
             </li>
             <li>
               <A href="/#tentang" onClick={closeDrawer}>Tentang kami</A>

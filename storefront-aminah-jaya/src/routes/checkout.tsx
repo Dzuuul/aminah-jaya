@@ -10,6 +10,7 @@ import {
   createMemo,
   type Component,
 } from "solid-js";
+import { Title } from "@solidjs/meta";
 import { A, useBeforeLeave, useNavigate } from "@solidjs/router";
 import {
   getCart,
@@ -17,8 +18,10 @@ import {
   getCustomerAddresses,
   createOrder,
   formatCurrency,
+  isUnauthorized,
   updateCustomerProfile,
   getAvailableCoupons,
+  validateCustomerCoupon,
   getShippingRates,
   updateCartItem,
   removeFromCart,
@@ -32,7 +35,8 @@ import {
   getDuitkuPaymentMethods,
   type DuitkuPaymentResponse,
 } from "~/lib/integrasi-api";
-import { refetchCartCount } from "~/lib/cart-store";
+import { endSession } from "~/lib/auth-store";
+import { canAddOne, cartItemProblem, refetchCartCount } from "~/lib/cart-store";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
 import Loading from "~/components/ui/Loading";
@@ -115,21 +119,32 @@ const normalizeLocationPart = (value: string) =>
 type PaymentMethodId = string;
 
 
-export const ssr = false;
-
 /* ─── Main Component ─── */
 export default function CheckoutPage() {
   const navigate = useNavigate();
 
   /* ── Cart ── */
+  const [cartError, setCartError] = createSignal("");
   const [cartItems, { refetch: refetchCart }] = createResource(
-    () => true, // ssr = false, selalu client
+    // Token hanya ada di browser; hasil kosong dari server akan ikut terpakai saat hydration.
+    () => typeof window !== "undefined",
     async () => {
-      return await getCart();
+      try {
+        setCartError("");
+        return await getCart();
+      } catch (err: any) {
+        setCartError(err.message || "Keranjang belum bisa dimuat.");
+        return [];
+      }
     },
   );
 
   const safeCartItems = () => cartItems() ?? [];
+  const cartProblem = createMemo(() => {
+    const items = safeCartItems();
+    const bad = items.find((item) => cartItemProblem(item, items));
+    return bad ? `${bad.product_name}: ${cartItemProblem(bad, items)}` : null;
+  });
 
   const [updatingCart, setUpdatingCart] = createSignal(false);
 
@@ -209,9 +224,7 @@ export default function CheckoutPage() {
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-    };
+    onCleanup(() => window.removeEventListener("beforeunload", handleBeforeUnload));
   });
 
   const confirmLeavePage = () => {
@@ -705,18 +718,16 @@ export default function CheckoutPage() {
   };
 
   const displayedPaymentMethods = createMemo(() => {
-    const defaultIds = ["BC", "SP", "SA", "FT"]; // Default duitku codes + maybe something else
+    // COD selalu ikut tampil: satu-satunya metode yang tetap ada saat Duitku tidak bisa dihubungi.
+    const defaultIds = ["BC", "SP", "SA", "FT"];
     const methods = paymentMethods();
-    const defaults = methods.filter(p => defaultIds.includes(p.id));
-    
-    const selectedId = selectedPayment();
-    if (selectedId && !defaultIds.includes(selectedId)) {
-      const selected = methods.find(p => p.id === selectedId);
-      if (selected) {
-        return [selected, ...defaults.slice(0, 3)];
-      }
+    const online = methods.filter((m) => defaultIds.includes(m.id));
+    const cod = methods.filter((m) => m.id === "cod");
+    const selected = methods.find((m) => m.id === selectedPayment());
+    if (selected && selected.id !== "cod" && !defaultIds.includes(selected.id)) {
+      return [selected, ...online.slice(0, 3), ...cod];
     }
-    return defaults.slice(0, 4);
+    return [...online, ...cod];
   });
 
 
@@ -762,6 +773,31 @@ export default function CheckoutPage() {
     setVoucherError(null);
   };
 
+  const [voucherCode, setVoucherCode] = createSignal("");
+  const [checkingCode, setCheckingCode] = createSignal(false);
+  const [voucherCodeError, setVoucherCodeError] = createSignal<string | null>(null);
+
+  const redeemVoucherCode = async (e: Event) => {
+    e.preventDefault();
+    const code = voucherCode().trim().toUpperCase();
+    if (!code || checkingCode()) return;
+    setCheckingCode(true);
+    setVoucherCodeError(null);
+    try {
+      const coupon = await validateCustomerCoupon(code, subtotal(), shippingPrice());
+      if (!coupon.can_use) {
+        setVoucherCodeError(coupon.disabled_reason || "Voucher ini belum bisa dipakai.");
+        return;
+      }
+      applyVoucher(coupon);
+      setVoucherCode("");
+    } catch (err: any) {
+      setVoucherCodeError(err.message || "Voucher tidak bisa diperiksa. Coba lagi.");
+    } finally {
+      setCheckingCode(false);
+    }
+  };
+
   const removeVoucher = () => {
     setSelectedCoupon(null);
   };
@@ -787,9 +823,10 @@ export default function CheckoutPage() {
   const isShippingSelected = () => selectedShippingRate() != null;
 
   const canSubmitCheckout = () =>
-    isAddressComplete() && isShippingSelected() && isPaymentSelected();
+    !cartProblem() && isAddressComplete() && isShippingSelected() && isPaymentSelected();
 
   const checkoutDisabledHint = () => {
+    if (cartProblem()) return cartProblem()!;
     if (!isAddressComplete()) {
       return "Lengkapi alamat pengiriman terlebih dahulu";
     }
@@ -832,15 +869,12 @@ export default function CheckoutPage() {
       const duitkuCode = selectedMethod?.duitkuCode ?? null;
       const isCod = selectedMethod?.dbMethod === "cod";
 
-      // Single read to avoid race condition
       const currentCustomer = customer();
-      if (currentCustomer) {
-        await updateCustomerProfile({
-          name: receiverName(),
-          phone: phone(),
-          email: currentCustomer.email,
-        });
-      }
+
+      const productSummary = safeCartItems()
+        .slice(0, 2)
+        .map((i) => i.product_name)
+        .join(", ");
 
       const res = await createOrder({
         shipping_address: `${receiverName()} | ${phone()} | ${address()}`,
@@ -860,34 +894,49 @@ export default function CheckoutPage() {
         destination_contact_phone: phone(),
       });
 
-      await refetchCartCount();
       setCheckoutCompleted(true);
+      await refetchCartCount();
+
+      // Akun tanpa nomor HP dilengkapi dari pesanan ini. Data penerima lain tidak mengubah profil,
+      // karena pesanan bisa dikirim ke orang lain.
+      if (currentCustomer && !currentCustomer.phone) {
+        await updateCustomerProfile({
+          name: currentCustomer.name,
+          email: currentCustomer.email,
+          phone: phone().trim(),
+        }).catch((err) => console.error("Nomor HP belum tersimpan di profil", err));
+      }
 
       if (isCod || !duitkuCode) {
         // COD: langsung ke halaman sukses
-        window.location.href = `/success?order_number=${res.order_number}&amount=${res.grand_total}&payment_method=${dbMethod}&shipping=${encodeURIComponent(rate.name)}`;
+        window.location.href = `/success?order_number=${encodeURIComponent(res.order_number)}`;
         return;
       }
 
       // Metode Duitku: buat transaksi pembayaran
       const returnUrl = `${window.location.origin}/profile?tab=orders`;
 
-      const productSummary = safeCartItems()
-        .slice(0, 2)
-        .map((i) => i.product_name)
-        .join(", ");
 
-      const duitkuRes = await createDuitkuPayment({
-        merchantOrderId: res.order_number,
-        paymentAmount: res.grand_total,
-        paymentMethod: duitkuCode,
-        productDetails: `Pesanan Aminah Jaya: ${productSummary || res.order_number}`,
-        email: currentCustomer?.email || "",
-        phoneNumber: phone(),
-        customerVaName: receiverName().slice(0, 20),
-        returnUrl,
-        expiryPeriod: 60,
-      });
+      // Pesanan sudah tersimpan. Bila Duitku gagal, pembeli diarahkan ke pesanannya, bukan
+      // diminta mengulang checkout yang akan membuat pesanan kedua.
+      let duitkuRes: DuitkuPaymentResponse;
+      try {
+        duitkuRes = await createDuitkuPayment({
+          merchantOrderId: res.order_number,
+          paymentAmount: res.grand_total,
+          paymentMethod: duitkuCode,
+          productDetails: `Pesanan Aminah Jaya: ${productSummary || res.order_number}`,
+          email: currentCustomer?.email || "",
+          phoneNumber: phone(),
+          customerVaName: receiverName().slice(0, 20),
+          returnUrl,
+          expiryPeriod: 60,
+        });
+      } catch (paymentErr) {
+        console.error("Pembayaran Duitku gagal dibuat", paymentErr);
+        window.location.href = `/success?order_number=${encodeURIComponent(res.order_number)}&payment_failed=1`;
+        return;
+      }
 
       // Simpan instruksi pembayaran ke localStorage agar bisa diakses dari halaman profil
       try {
@@ -919,6 +968,9 @@ export default function CheckoutPage() {
       setErrorMessage(
         err.message || "Gagal memproses pesanan, silakan coba lagi.",
       );
+      // Stok, harga, atau voucher bisa berubah di antara pengisian form dan pemesanan.
+      void refetchCart();
+      document.querySelector(".cart-content")?.scrollIntoView({ behavior: "smooth" });
     } finally {
       setSubmitting(false);
     }
@@ -927,17 +979,6 @@ export default function CheckoutPage() {
   /* ── Init ── */
   onMount(async () => {
     try {
-      if (typeof performance !== "undefined") {
-        const navEntries = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-        if (navEntries.length > 0 && navEntries[0].type === "reload") {
-          window.location.href = "/";
-          return;
-        } else if (performance.navigation && performance.navigation.type === 1) {
-          window.location.href = "/";
-          return;
-        }
-      }
-
       const token = localStorage.getItem("customer_token");
 
       if (!token) {
@@ -972,8 +1013,13 @@ export default function CheckoutPage() {
         setIsEditingAddress(true);
       }
     } catch (e) {
+      if (isUnauthorized(e)) {
+        endSession();
+        window.location.href = "/login?redirect=/checkout";
+        return;
+      }
       console.error(e);
-      window.location.href = "/login?redirect=/checkout";
+      setErrorMessage("Data akun belum bisa dimuat. Muat ulang halaman ini.");
     } finally {
       setReady(true);
     }
@@ -982,6 +1028,7 @@ export default function CheckoutPage() {
   /* ── Render ── */
   return (
     <>
+      <Title>Checkout | Aminah Jaya</Title>
       <Show
         when={ready()}
         fallback={
@@ -1023,10 +1070,10 @@ export default function CheckoutPage() {
                 fallback={
                   <div class="empty-cart">
                     <div class="empty-cart-icon">🛒</div>
-                    <h2>Keranjang Anda Kosong</h2>
+                    <h2>{cartError() ? "Keranjang belum bisa dimuat" : "Keranjang Anda Kosong"}</h2>
                     <p>
-                      Tambahkan beberapa produk terlebih dahulu sebelum
-                      melakukan checkout.
+                      {cartError() ||
+                        "Tambahkan beberapa produk terlebih dahulu sebelum melakukan checkout."}
                     </p>
                     <A href="/shop" class="btn-shop-now">
                       Mulai Belanja
@@ -1050,7 +1097,7 @@ export default function CheckoutPage() {
                             <div class="checkout-item-small" classList={{ "opacity-50": updatingCart() }}>
                               <img
                                 src={
-                                  item.product_thumbnail || "/placeholder.jpg"
+                                  item.product_thumbnail || "/home/logo.webp"
                                 }
                                 alt={item.product_name}
                               />
@@ -1066,6 +1113,9 @@ export default function CheckoutPage() {
                                 <div class="checkout-item-small-price">
                                   {formatCurrency(item.product_price)}
                                 </div>
+                                <Show when={cartItemProblem(item, safeCartItems())}>
+                                  {(problem) => <p class="cart-item-problem" role="alert">{problem()}</p>}
+                                </Show>
                               </div>
                               <div class="checkout-item-small-actions" style={{ display: "flex", "align-items": "center", gap: "12px" }}>
                                 <div class="cart-qty-ctrl" style={{ padding: "2px" }}>
@@ -1073,6 +1123,7 @@ export default function CheckoutPage() {
                                     type="button"
                                     class="qty-btn-sm"
                                     style={{ width: "24px", height: "24px", "font-size": "0.8rem" }}
+                                    aria-label={`Kurangi jumlah ${item.product_name}`}
                                     onClick={() => handleUpdateQuantity(item, item.quantity - 1)}
                                     disabled={updatingCart()}
                                   >
@@ -1083,8 +1134,9 @@ export default function CheckoutPage() {
                                     type="button"
                                     class="qty-btn-sm"
                                     style={{ width: "24px", height: "24px", "font-size": "0.8rem" }}
+                                    aria-label={`Tambah jumlah ${item.product_name}`}
                                     onClick={() => handleUpdateQuantity(item, item.quantity + 1)}
-                                    disabled={updatingCart()}
+                                    disabled={updatingCart() || !canAddOne(item, safeCartItems())}
                                   >
                                     +
                                   </button>
@@ -1094,7 +1146,7 @@ export default function CheckoutPage() {
                                   class="btn-remove-item"
                                   onClick={() => handleRemoveItem(item)}
                                   disabled={updatingCart()}
-                                  title="Hapus barang"
+                                  aria-label={`Hapus ${item.product_name}`}
                                 >
                                   <X size={16} />
                                 </button>
@@ -1570,16 +1622,16 @@ export default function CheckoutPage() {
                       <div class="summary-details">
                         <div class="summary-row">
                           <span>
-                            Total Harga ({safeCartItems().length || 0} Barang)
+                            Total Harga ({safeCartItems().reduce((sum, item) => sum + item.quantity, 0)} Barang)
                           </span>
                           <span>{formatCurrency(subtotal())}</span>
                         </div>
                         <div class="summary-row">
                           <span>Total Ongkos Kirim</span>
                           <span class="highlight">
-                            {shippingPrice() === 0
-                              ? "Gratis"
-                              : formatCurrency(shippingPrice())}
+                            {selectedShippingRate()
+                              ? formatCurrency(shippingPrice())
+                              : "Pilih kurir dulu"}
                           </span>
                         </div>
                         <Show when={selectedCoupon() && discount() > 0}>
@@ -1667,7 +1719,7 @@ export default function CheckoutPage() {
                         >
                           <Show
                             when={submitting()}
-                            fallback={<span>Bayar Sekarang</span>}
+                            fallback={<span>{selectedPayment() === "cod" ? "Buat Pesanan" : "Bayar Sekarang"}</span>}
                           >
                             <span>Memproses Pesanan...</span>
                           </Show>
@@ -1678,7 +1730,8 @@ export default function CheckoutPage() {
                           </p>
                         </Show>
                         <div class="mini-note">
-                          Dengan melanjutkan pembayaran, kamu menyetujui S&K
+                          Dengan membuat pesanan, Anda menyetujui{" "}
+                          <A href="/syarat-ketentuan">Syarat & Ketentuan</A>.
                         </div>
                       </div>
                     </div>
@@ -1732,6 +1785,31 @@ export default function CheckoutPage() {
                 </button>
               </div>
               <div class="voucher-modal-body">
+                <form class="voucher-code-form" onSubmit={redeemVoucherCode}>
+                  <input
+                    type="text"
+                    class="profile-input"
+                    placeholder="Punya kode voucher?"
+                    aria-label="Kode voucher"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    value={voucherCode()}
+                    onInput={(e) => {
+                      setVoucherCode(e.currentTarget.value);
+                      setVoucherCodeError(null);
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    class="voucher-use-btn"
+                    disabled={!voucherCode().trim() || checkingCode()}
+                  >
+                    {checkingCode() ? "Memeriksa..." : "Pakai"}
+                  </button>
+                </form>
+                <Show when={voucherCodeError()}>
+                  <p class="cart-item-problem" role="alert">{voucherCodeError()}</p>
+                </Show>
                 <Show when={loadingCoupons()}>
                   <Loading message="Memuat voucher..." />
                 </Show>

@@ -42,6 +42,16 @@
   line-height: 1.5;
 }
 
+.auth-notice {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--green-50);
+  color: var(--green-900);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
 .auth-error {
   background: #fff5f5;
   color: #c53030;

@@ -12,6 +12,7 @@ pub mod coupons;
 pub mod notifications;
 pub mod legal;
 pub mod customer_auth;
+pub mod customer_orders;
 pub mod cart;
 pub mod favorites;
 pub mod collections;

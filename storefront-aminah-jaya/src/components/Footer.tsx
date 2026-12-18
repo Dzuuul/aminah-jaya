@@ -74,6 +74,9 @@ export default function Footer() {
                 <A href="/zona-pengguna-baru">Zona Pengguna Baru</A>
               </li>
               <li>
+                <A href="/about">Tentang kami</A>
+              </li>
+              <li>
                 <A href="/syarat-ketentuan">Syarat &amp; ketentuan</A>
               </li>
               <li>

@@ -17,6 +17,7 @@ pub mod integrasi;
 pub mod models;
 pub mod routes;
 pub mod state;
+pub mod stock;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -199,6 +200,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/customer/auth/google",
             post(routes::customer_auth::google_login),
         )
+        .route(
+            "/api/customer/password/forgot",
+            post(routes::customer_auth::forgot_password),
+        )
+        .route(
+            "/api/customer/password/reset",
+            post(routes::customer_auth::reset_password),
+        )
         .route("/api/customer/me", get(routes::customer_auth::get_me))
         .route(
             "/api/customer/profile",
@@ -221,11 +230,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/customer/orders",
-            get(routes::customer_auth::get_orders).post(routes::customer_auth::create_order),
+            get(routes::customer_orders::get_orders).post(routes::customer_orders::create_order),
         )
         .route(
             "/api/customer/orders/number/:order_number",
-            get(routes::customer_auth::get_order_by_number),
+            get(routes::customer_orders::get_order_by_number),
+        )
+        .route(
+            "/api/customer/orders/:id/cancel",
+            patch(routes::customer_orders::cancel_order),
+        )
+        .route(
+            "/api/customer/orders/:id/received",
+            patch(routes::customer_orders::confirm_received),
         )
         // Customer Coupons / Vouchers
         .route(

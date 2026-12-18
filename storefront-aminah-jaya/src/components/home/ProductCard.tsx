@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import { Heart, Star } from "lucide-solid";
 import TransitionLink from "~/components/TransitionLink";
 import { formatCurrency } from "~/lib/api";
-import { discountPercent, toNumber, type CatalogProduct } from "~/lib/catalog";
+import { isSoldOut, pricing, toNumber, type CatalogProduct } from "~/lib/catalog";
 import { isFavorite, isFavoritePending, toggleFavorite } from "~/lib/favorites-store";
 
 const compactCount = (n: number) =>
@@ -13,7 +13,7 @@ export default function ProductCard(props: {
   onFavoriteChange?: (saved: boolean, name: string) => void;
 }) {
   const p = () => props.product;
-  const discount = () => discountPercent(p().price, p().price_compare);
+  const cost = () => pricing(p());
   const reviews = () => toNumber(p().reviews_count);
   const sold = () => toNumber(p().sold_count);
   const saved = () => isFavorite(p().id);
@@ -27,7 +27,6 @@ export default function ProductCard(props: {
     <article class="pcard">
       <TransitionLink
         href={`/product/${p().slug}`}
-        state={{ fallbackImg: p().thumbnail_url, fallbackId: p().id }}
         class="pcard__link"
       >
         <div class="pcard__media" style={{ "view-transition-name": `product-img-${p().id}` }}>
@@ -36,6 +35,9 @@ export default function ProductCard(props: {
             fallback={<img src="/home/logo.webp" alt="" class="pcard__placeholder" />}
           >
             <img src={p().thumbnail_url!} alt={p().name} loading="lazy" decoding="async" />
+          </Show>
+          <Show when={isSoldOut(p())} fallback={<Show when={cost().isFlash}><span class="pcard__tag">Flash sale</span></Show>}>
+            <span class="pcard__tag pcard__tag--out">Stok habis</span>
           </Show>
         </div>
 
@@ -63,10 +65,10 @@ export default function ProductCard(props: {
           </Show>
 
           <div class="pcard__price">
-            <strong>{formatCurrency(p().price)}</strong>
-            <Show when={discount()}>
-              <s>{formatCurrency(p().price_compare!)}</s>
-              <span class="pcard__off">-{discount()}%</span>
+            <strong>{formatCurrency(cost().price)}</strong>
+            <Show when={cost().off}>
+              <s>{formatCurrency(cost().compare!)}</s>
+              <span class="pcard__off">-{cost().off}%</span>
             </Show>
           </div>
         </div>

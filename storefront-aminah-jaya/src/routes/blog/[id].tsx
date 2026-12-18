@@ -1,59 +1,44 @@
-import { createResource, Show } from "solid-js";
+import { createResource, createSignal, Show } from "solid-js";
+import { Meta, Title } from "@solidjs/meta";
 import { useParams, A } from "@solidjs/router";
+import { HttpStatusCode } from "@solidjs/start";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
 import { Share2, ArrowRight, User } from "lucide-solid";
+import { formatCurrency } from "~/lib/api";
+import { dateLabel, fetchBlog } from "~/lib/catalog";
+import { sharePage } from "~/lib/share";
+import { SITE_URL } from "~/lib/store-info";
 import "./BlogDetail.css";
-
-interface BlogDetail {
-  id: string;
-  title: string;
-  content: string;
-  image_url: string;
-  published_at: string;
-  author_name?: string;
-  cta_product_id?: string;
-  cta_product_name?: string;
-  cta_product_price?: number;
-}
-
-const fetchBlog = async (id: string) => {
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8001";
-  try {
-    const res = await fetch(`${apiUrl}/api/blogs/${id}`);
-    const json = await res.json();
-    return json.success ? json.data : null;
-  } catch (e) {
-    console.error("Failed to fetch blog detail", e);
-    return null;
-  }
-};
 
 export default function BlogDetailPage() {
   const params = useParams();
   const [blog] = createResource(() => params.id, fetchBlog);
+  const [shareNote, setShareNote] = createSignal<string | null>(null);
 
   return (
     <div class="blog-detail-page">
       <Navbar />
 
       <main>
-        <Show when={!blog.loading} fallback={
-          <div class="container blog-loading-container">
-            <div class="blog-skeleton">
-              <div class="skeleton-title"></div>
-              <div class="skeleton-meta"></div>
-              <div class="skeleton-image"></div>
-            </div>
-          </div>
-        }>
           <Show when={blog()} fallback={
             <div class="container blog-error-container">
+              <Title>Artikel Tidak Ditemukan | Aminah Jaya</Title>
+              <HttpStatusCode code={404} />
               <h1 class="blog-not-found-title">Artikel Tidak Ditemukan</h1>
-              <A href="/" class="blog-back-link">Kembali ke Beranda</A>
+              <A href="/blog" class="blog-back-link">Lihat artikel lain</A>
             </div>
           }>
             <article class="blog-article">
+              <Title>{`${blog()!.title} | Aminah Jaya`}</Title>
+              <Meta name="description" content={blog()!.excerpt} />
+              <Meta property="og:type" content="article" />
+              <Meta property="og:title" content={blog()!.title} />
+              <Meta property="og:description" content={blog()!.excerpt} />
+              <Meta property="og:url" content={`${SITE_URL}/blog/${params.id}`} />
+              <Show when={blog()!.image_url}>
+                <Meta property="og:image" content={blog()!.image_url!} />
+              </Show>
               {/* Hero Section */}
               <header class="blog-article-header">
                 <div class="container max-w-4xl">
@@ -61,7 +46,7 @@ export default function BlogDetailPage() {
                     <div class="blog-meta-top">
                       <span>Artikel & Wawasan</span>
                       <span class="blog-meta-dot"></span>
-                      <span>{new Date(blog()!.published_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                      <span>{dateLabel(blog()!.published_at)}</span>
                     </div>
 
                     <h1 class="blog-title">
@@ -70,12 +55,10 @@ export default function BlogDetailPage() {
 
                     <div class="blog-author-box">
                       <div class="blog-author-avatar">
-                        <Show when={blog()!.author_name} fallback={<User size={20} />}>
-                          {blog()!.author_name?.[0]}
-                        </Show>
+                        <User size={20} aria-hidden="true" />
                       </div>
                       <div class="blog-author-info">
-                        <p class="blog-author-name">{blog()!.author_name || "Tim Aminah Jaya"}</p>
+                        <p class="blog-author-name">Tim Aminah Jaya</p>
                         <p class="blog-author-role">Editor & Penulis</p>
                       </div>
                     </div>
@@ -84,15 +67,13 @@ export default function BlogDetailPage() {
               </header>
 
               {/* Main Image */}
-              <div class="container max-w-5xl blog-main-image-container">
-                <div class="blog-main-image-wrapper">
-                  <img
-                    src={blog()!.image_url || "https://placehold.co/1200x600/2a8a60/white?text=Aminah+Jaya"}
-                    alt={blog()!.title}
-                    class="blog-main-image"
-                  />
+              <Show when={blog()!.image_url}>
+                <div class="container max-w-5xl blog-main-image-container">
+                  <div class="blog-main-image-wrapper">
+                    <img src={blog()!.image_url!} alt="" class="blog-main-image" />
+                  </div>
                 </div>
-              </div>
+              </Show>
 
               {/* Content */}
               <div class="container max-w-3xl blog-content-wrapper">
@@ -102,30 +83,30 @@ export default function BlogDetailPage() {
                 />
 
                 {/* CTA Block */}
-                <Show when={blog()!.cta_product_id}>
+                <Show when={blog()!.cta_product_slug}>
                   <div class="blog-cta-block">
                     <div class="blog-cta-content">
                       <span class="blog-cta-badge">
                         Rekomendasi Produk
                       </span>
                       <h3 class="blog-cta-title">{blog()!.cta_product_name}</h3>
-                      <p class="blog-cta-desc">Tingkatkan kualitas ibadah dan gaya hidup Anda dengan produk pilihan kami yang relevan dengan artikel ini.</p>
+                      <p class="blog-cta-desc">Produk yang dibahas di artikel ini tersedia di toko kami.</p>
                       <div class="blog-cta-actions">
                         <A
-                          href={`/product/${blog()!.cta_product_id}`}
+                          href={`/product/${blog()!.cta_product_slug}`}
                           class="btn btn-primary"
                         >
                           Lihat Produk
                         </A>
                         <Show when={blog()!.cta_product_price}>
                           <span class="blog-cta-price">
-                            Rp {blog()!.cta_product_price?.toLocaleString('id-ID')}
+                            {formatCurrency(blog()!.cta_product_price!)}
                           </span>
                         </Show>
                       </div>
                     </div>
                     <div class="blog-cta-image-box">
-                      <img src="/logo.png" alt="Product" class="blog-cta-logo-placeholder" />
+                      <img src="/home/logo.webp" alt="" class="blog-cta-logo-placeholder" />
                     </div>
                   </div>
                 </Show>
@@ -135,20 +116,25 @@ export default function BlogDetailPage() {
                   <div class="blog-share-box">
                     <span class="blog-share-label">Bagikan:</span>
                     <div class="flex gap-2">
-                      <button class="blog-share-btn" title="Bagikan Artikel">
+                      <button
+                        type="button"
+                        class="blog-share-btn"
+                        aria-label="Bagikan artikel"
+                        onClick={async () => setShareNote(await sharePage(blog()!.title))}
+                      >
                         <Share2 size={18} />
                       </button>
+                      <span role="status">{shareNote()}</span>
                     </div>
                   </div>
-                  <A href="/" class="blog-nav-back">
-                    <span>Kembali ke Beranda</span>
+                  <A href="/blog" class="blog-nav-back">
+                    <span>Artikel lain</span>
                     <ArrowRight size={16} />
                   </A>
                 </div>
               </div>
             </article>
           </Show>
-        </Show>
       </main>
 
       <Footer />

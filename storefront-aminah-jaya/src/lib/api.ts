@@ -2,20 +2,17 @@ import { fetchIntegrasiApi } from "./integrasi-api";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8001/api";
 
-export interface Product {
-  id: string;
-  slug: string;
-  name: string;
-  category_name: string;
-  price: number;
-  price_compare?: number;  // harga coret
-  thumbnail_url: string | null;
-  subtitle: string | null;
-  status: string;
-  is_featured?: boolean;
-  average_rating?: number;  // rata-rata rating (0-5)
-  total_reviews?: number;   // jumlah review
+/** Kegagalan dari API; `status` membedakan sesi habis (401) dari gangguan lain. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
 }
+
+export const isUnauthorized = (e: unknown) => e instanceof ApiError && e.status === 401;
 
 export async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const token = typeof window !== "undefined" ? localStorage.getItem("customer_token") : null;
@@ -37,25 +34,27 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
   }
 
   if (!response.ok) {
-    if (json && json.message) {
-      throw new Error(json.message);
-    }
-    throw new Error(`API Error: ${response.status} ${response.statusText}`);
+    throw new ApiError(
+      json?.message || `Server tidak merespons dengan benar (${response.status}). Coba lagi sebentar lagi.`,
+      response.status,
+    );
   }
 
   if (!json || !json.success) {
-    throw new Error((json && json.message) || "API request failed");
+    throw new ApiError(json?.message || "Permintaan gagal. Coba lagi.", response.status);
   }
 
   return json.data as T;
 }
 
-export const getProducts = () => fetchApi<Product[]>("/products?include=rating");
-
 // --- Customer Auth ---
 export const loginCustomer = (payload: any) => fetchApi<any>("/customer/login", { method: "POST", body: JSON.stringify(payload) });
 export const registerCustomer = (payload: any) => fetchApi<any>("/customer/register", { method: "POST", body: JSON.stringify(payload) });
 export const googleLogin = (id_token: string) => fetchApi<any>("/customer/auth/google", { method: "POST", body: JSON.stringify({ id_token }) });
+export const forgotPassword = (email: string) =>
+  fetchApi<unknown>("/customer/password/forgot", { method: "POST", body: JSON.stringify({ email }) });
+export const resetPassword = (payload: { id: string; token: string; password: string }) =>
+  fetchApi<unknown>("/customer/password/reset", { method: "POST", body: JSON.stringify(payload) });
 export const getMeCustomer = () => fetchApi<any>("/customer/me");
 export const updateCustomerProfile = (payload: any) => fetchApi<any>("/customer/profile", { method: "PATCH", body: JSON.stringify(payload) });
 export interface CustomerAddress {
@@ -116,8 +115,58 @@ export const setDefaultAddress = (id: string) =>
     method: "PATCH",
     body: JSON.stringify({}),
   });
-export const getCustomerOrders = () => fetchApi<any>("/customer/orders");
-export const getOrderByNumber = (orderNumber: string) => fetchApi<any>(`/customer/orders/number/${orderNumber}`);
+
+// --- Orders ---
+export interface CustomerOrderItem {
+  id: string;
+  product_id: string;
+  product_name: string;
+  /** null bila produknya sudah dihapus: tidak ada halaman untuk dituju. */
+  product_slug: string | null;
+  product_thumbnail: string | null;
+  variant_label: string | null;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+}
+
+export interface CustomerOrder {
+  id: string;
+  order_number: string;
+  status: string;
+  payment_status: string;
+  payment_method: string | null;
+  total_amount: number;
+  shipping_cost: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  grand_total: number;
+  /** "nama | nomor HP | alamat", seperti yang disimpan checkout. */
+  shipping_address: string | null;
+  shipping_city: string | null;
+  shipping_province: string | null;
+  shipping_postal_code: string | null;
+  notes: string | null;
+  courier: string | null;
+  courier_service: string | null;
+  tracking_number: string | null;
+  ordered_at: string;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+  can_cancel: boolean;
+  items: CustomerOrderItem[];
+}
+
+export const getCustomerOrders = () => fetchApi<CustomerOrder[]>("/customer/orders");
+export const getOrderByNumber = (orderNumber: string) =>
+  fetchApi<CustomerOrder>(`/customer/orders/number/${encodeURIComponent(orderNumber)}`);
+export const cancelOrder = (id: string) =>
+  fetchApi<unknown>(`/customer/orders/${id}/cancel`, { method: "PATCH", body: "{}" });
+export const confirmOrderReceived = (id: string) =>
+  fetchApi<unknown>(`/customer/orders/${id}/received`, { method: "PATCH", body: "{}" });
+
+// --- Coupons ---
 export interface CustomerCoupon {
   id: string;
   code: string;
@@ -266,10 +315,15 @@ export interface CartItem {
   quantity: number;
   variant_label?: string | null;
   product_name: string;
+  /** Harga yang ditagih: harga flash sale bila sedang berlaku. */
   product_price: number;
+  product_regular_price: number;
   product_thumbnail: string | null;
   product_slug: string;
   product_weight_gram?: number;
+  product_stock: number;
+  /** false bila produknya sudah tidak dijual. */
+  product_available: boolean;
 }
 
 export const getCart = () => fetchApi<CartItem[]>("/cart");

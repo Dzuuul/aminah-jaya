@@ -44,20 +44,12 @@ impl IntegrasiClient {
         Ok(Self {
             base_url,
             webhook_secret,
-            http: reqwest::Client::new(),
+            // Checkout waits for Biteship inside its transaction, so a hung call must end.
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(25))
+                .build()
+                .map_err(|e| IntegrasiError { message: e.to_string() })?,
         })
-    }
-
-    pub fn is_configured() -> bool {
-        let has_url = std::env::var("INTEGRASI_API_URL")
-            .ok()
-            .map(|v| !v.trim().is_empty())
-            .unwrap_or(false);
-        let has_secret = std::env::var("WEBHOOK_SECRET")
-            .ok()
-            .map(|v| !v.trim().is_empty())
-            .unwrap_or(false);
-        has_url && has_secret
     }
 
     pub async fn confirm_draft_order(&self, draft_id: &str) -> Result<Value, IntegrasiError> {
@@ -72,6 +64,20 @@ impl IntegrasiClient {
     pub async fn create_biteship_order(&self, body: Value) -> Result<Value, IntegrasiError> {
         self.request(Method::POST, "/api/shipping/orders", Some(body))
             .await
+    }
+
+    pub async fn send_password_reset(
+        &self,
+        to: &str,
+        name: &str,
+        reset_url: &str,
+    ) -> Result<Value, IntegrasiError> {
+        self.request(
+            Method::POST,
+            "/api/emails/password-reset",
+            Some(serde_json::json!({ "to": to, "name": name, "reset_url": reset_url })),
+        )
+        .await
     }
 
     pub async fn get_biteship_order(&self, order_id: &str) -> Result<Value, IntegrasiError> {

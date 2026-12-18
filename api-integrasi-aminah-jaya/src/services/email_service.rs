@@ -155,3 +155,70 @@ pub async fn send_payment_instruction(
         }
     }
 }
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn password_reset_html(name: &str, reset_url: &str) -> String {
+    let (name, url) = (escape_html(name), escape_html(reset_url));
+    format!(
+        r#"<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Reset Kata Sandi</title></head>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #1a1a1a; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h1 style="color: #1a5c42; font-size: 24px;">Aminah Jaya</h1>
+    <p>Halo {name},</p>
+    <p>Kami menerima permintaan untuk mengganti kata sandi akun Anda. Tautan ini berlaku 30 menit dan hanya bisa dipakai sekali.</p>
+    <p style="margin: 28px 0;">
+        <a href="{url}" style="display: inline-block; background-color: #2a8a60; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 999px; font-weight: bold;">Buat kata sandi baru</a>
+    </p>
+    <p style="font-size: 13px; color: #4a4a4a;">Tombol tidak bisa dibuka? Salin alamat ini ke browser:<br>{url}</p>
+    <p style="font-size: 13px; color: #4a4a4a;">Kalau bukan Anda yang meminta, abaikan email ini. Kata sandi Anda tidak berubah.</p>
+</body>
+</html>"#
+    )
+}
+
+pub async fn send_password_reset(
+    api_key: &str,
+    to_email: &str,
+    name: &str,
+    reset_url: &str,
+) -> Result<(), String> {
+    let response = crate::http_client::shared_client()
+        .post("https://api.resend.com/emails")
+        .bearer_auth(api_key)
+        .json(&json!({
+            "from": "Aminah Jaya <halo@aminahjaya.com>",
+            "to": [to_email],
+            "subject": "Reset kata sandi akun Aminah Jaya",
+            "html": password_reset_html(name, reset_url)
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if response.status().is_success() {
+        return Ok(());
+    }
+    let status = response.status();
+    Err(format!("{status}: {}", response.text().await.unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::password_reset_html;
+
+    #[test]
+    fn password_reset_html_escapes_name_and_url() {
+        let html = password_reset_html(
+            "<script>x</script>",
+            "https://aminahjaya.com/reset-password?id=1&token=a.b.c",
+        );
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("href=\"https://aminahjaya.com/reset-password?id=1&amp;token=a.b.c\""));
+    }
+}

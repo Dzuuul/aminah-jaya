@@ -1,12 +1,18 @@
-import { createSignal, onMount } from "solid-js";
+import { Meta, Title } from "@solidjs/meta";
 import { A } from "@solidjs/router";
 import Navbar from "~/components/Navbar";
+import Footer from "~/components/Footer";
 
 export default function NewUserZone() {
   return (
-    <main class="new-user-zone">
-      <Navbar />
-      
+    <>
+    <Title>Zona Pengguna Baru | Aminah Jaya</Title>
+    <Meta
+      name="description"
+      content="Panduan belanja pertama di Aminah Jaya: daftar, pilih kurir, pakai voucher, dan lacak pesanan."
+    />
+    <Navbar />
+    <main class="new-user-zone">      
       {/* Hero Section */}
       <section class="hero-mini" style={{
         background: "linear-gradient(135deg, var(--green-700) 0%, var(--green-900) 100%)",
@@ -18,7 +24,7 @@ export default function NewUserZone() {
           <span class="section-label" style={{ background: "rgba(255,255,255,0.1)", color: "white" }}>Khusus Pengguna Baru</span>
           <h1 class="hero-title" style={{ color: "white", "margin-top": "20px" }}>Selamat Datang di <em>Aminah Jaya</em></h1>
           <p class="hero-desc" style={{ color: "rgba(255,255,255,0.8)", margin: "0 auto 30px" }}>
-            Nikmati penawaran eksklusif, diskon spesial, dan berbagai keuntungan lainnya hanya untuk Anda yang baru bergabung.
+            Baru pertama kali belanja di sini? Daftar gratis, lalu pesan dari HP atau komputer Anda.
           </p>
         </div>
       </section>
@@ -27,8 +33,8 @@ export default function NewUserZone() {
       <section class="benefits-new" style={{ padding: "80px 0", background: "var(--cream)" }}>
         <div class="container">
           <div class="section-header">
-            <h2 class="section-title">Keuntungan Anda</h2>
-            <p class="section-sub">Mulai perjalanan belanja Anda dengan pengalaman yang menyenangkan.</p>
+            <h2 class="section-title">Belanja dengan akun</h2>
+            <p class="section-sub">Yang bisa Anda pakai sejak pesanan pertama.</p>
           </div>
 
           <div class="why-grid" style={{ "margin-top": "40px" }}>
@@ -40,8 +46,8 @@ export default function NewUserZone() {
                   <path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"></path>
                 </svg>
               </div>
-              <h3 class="why-title">Voucher Diskon 50%</h3>
-              <p class="why-desc">Gunakan kode promo AMINAHBARU untuk potongan langsung pada pesanan pertama Anda.</p>
+              <h3 class="why-title">Voucher di checkout</h3>
+              <p class="why-desc">Voucher yang sedang berlaku untuk akun Anda tampil di halaman checkout. Kode voucher juga bisa diketik di sana.</p>
             </div>
 
             <div class="why-card">
@@ -53,8 +59,8 @@ export default function NewUserZone() {
                   <circle cx="18.5" cy="18.5" r="2.5"></circle>
                 </svg>
               </div>
-              <h3 class="why-title">Gratis Ongkir Se-Indonesia</h3>
-              <p class="why-desc">Tanpa minimal belanja untuk pengiriman pertama ke seluruh wilayah Indonesia.</p>
+              <h3 class="why-title">Kirim ke seluruh Indonesia</h3>
+              <p class="why-desc">Pilih kurir dan lihat ongkirnya sebelum membayar. Alamat tersimpan untuk pesanan berikutnya.</p>
             </div>
 
             <div class="why-card">
@@ -63,8 +69,8 @@ export default function NewUserZone() {
                   <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
                 </svg>
               </div>
-              <h3 class="why-title">Poin Reward Ganda</h3>
-              <p class="why-desc">Dapatkan poin 2x lebih banyak untuk setiap transaksi selama bulan pertama.</p>
+              <h3 class="why-title">Pantau pesanan sendiri</h3>
+              <p class="why-desc">Status, nomor resi, dan rincian setiap pesanan ada di menu Pesanan saya.</p>
             </div>
           </div>
         </div>
@@ -77,18 +83,15 @@ export default function NewUserZone() {
             <h3>Siap Mulai Berbelanja?</h3>
             <p>Jelajahi koleksi busana muslim dan perlengkapan ibadah terbaik kami sekarang juga.</p>
             <div class="hero-actions" style={{ "justify-content": "center" }}>
-              <A href="/shop" class="btn btn-primary">Lihat Koleksi Produk</A>
-              <A href="/" class="btn btn-outline">Kembali ke Beranda</A>
+              <A href="/register" class="btn btn-primary">Daftar gratis</A>
+              <A href="/shop" class="btn btn-outline">Lihat produk</A>
             </div>
           </div>
         </div>
       </section>
 
-      <footer style={{ background: "var(--ink)", color: "white", padding: "40px 0", "text-align": "center" }}>
-        <div class="container">
-          <p>&copy; 2025 Aminah Jaya. Semua Hak Dilindungi.</p>
-        </div>
-      </footer>
     </main>
+    <Footer />
+    </>
   );
 }

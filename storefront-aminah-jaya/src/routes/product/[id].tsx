@@ -1,8 +1,27 @@
-import { createSignal, createEffect, onCleanup, For, Show, onMount } from "solid-js";
-import { useParams, useNavigate, useLocation } from "@solidjs/router";
+import { createSignal, createEffect, createResource, on, onCleanup, For, Show, onMount } from "solid-js";
+import { Meta, Title } from "@solidjs/meta";
+import { A, useParams, useNavigate } from "@solidjs/router";
+import { HttpStatusCode } from "@solidjs/start";
+import { MessageCircle, Share2 } from "lucide-solid";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
-import Loading from "~/components/ui/Loading";
+import ProductCard from "~/components/home/ProductCard";
+import {
+  addToCart,
+  getFavorites,
+  addFavorite,
+  removeFavoriteByProduct,
+  getFavoriteFolders,
+  formatCurrency,
+  isUnauthorized,
+} from "~/lib/api";
+import { endSession, setShowLoginModal } from "~/lib/auth-store";
+import { refetchCartCount } from "~/lib/cart-store";
+import { fetchCatalogProducts, isSoldOut, pricing, publicRequest } from "~/lib/catalog";
+import { formatCountdown, useCountdown } from "~/lib/countdown";
+import { loadFavoriteIds } from "~/lib/favorites-store";
+import { sharePage } from "~/lib/share";
+import { SITE_URL, decodeSegment, waUrl } from "~/lib/store-info";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -39,23 +58,19 @@ type Benefit = {
   icon: string;
 };
 
-type RelatedProduct = {
-  name: string;
-  price: string;
-  image: string;
-  rating: string;
-};
-
 type Product = {
   id: string;
+  slug: string;
   name: string;
   subtitle?: string;
   category: ProductCategory;
-  price: string;
-  originalPrice?: string;
-  discount?: string;
-  rating: number;
-  reviewsCount: number;
+  categoryName: string;
+  price: number;
+  /** Harga coret; null bila tidak ada potongan. */
+  originalPrice: number | null;
+  discount: number | null;
+  stock: number;
+  flash: { stock: number; endsAt: string } | null;
   soldCount: string;
   images: string[];
   certifications: string[];
@@ -83,14 +98,6 @@ type Product = {
   };
   benefits: Benefit[];
   dosage: { goal: string; dose: string; duration: string; time: string }[];
-  reviews: {
-    name: string;
-    date: string;
-    text: string;
-    tag: string;
-    avatar: string;
-  }[];
-  related: RelatedProduct[];
   waText: string;
 };
 
@@ -205,35 +212,40 @@ const mapCategory = (name: string = ""): ProductCategory => {
   return "wellness";
 };
 
-const fetchProductBySlug = async (slug: string): Promise<Product> => {
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8080";
-  const res = await fetch(`${apiUrl}/api/products/slug/${slug}`);
-  if (!res.ok) throw new Error("Failed to fetch product");
-  const json = await res.json();
-  if (!json.success) throw new Error(json.message);
+/** `failed` memisahkan gangguan server dari produk yang memang tidak ada (404). */
+type ProductResult = { product: Product | null; failed: boolean };
 
-  const p = json.data;
+const fetchProductBySlug = async (slug: string): Promise<ProductResult> => {
+  try {
+    const res = await publicRequest(`/api/products/slug/${encodeURIComponent(slug)}`);
+    if (res.status === 404) return { product: null, failed: false };
+    const json = await res.json();
+    if (!res.ok || !json.success) return { product: null, failed: true };
+    return { product: toProduct(json.data), failed: false };
+  } catch (e) {
+    console.error("Gagal memuat produk", e);
+    return { product: null, failed: true };
+  }
+};
+
+const toProduct = (p: any): Product => {
+  const cost = pricing(p);
   return {
     id: p.id,
+    slug: p.slug,
     name: p.name,
     subtitle: p.subtitle,
     category: mapCategory(p.category_name),
-    price: new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      maximumFractionDigits: 0,
-    }).format(p.price),
-    originalPrice: p.price_compare
-      ? new Intl.NumberFormat("id-ID", {
-        style: "currency",
-        currency: "IDR",
-        maximumFractionDigits: 0,
-      }).format(p.price_compare)
-      : undefined,
-    discount: p.discount_label,
-    rating: p.rating || 4.9,
-    reviewsCount: p.reviews_count || 0,
-    soldCount: p.sold_count || "0",
+    categoryName: p.category_name,
+    price: cost.price,
+    originalPrice: cost.compare,
+    discount: cost.off,
+    stock: p.stock,
+    flash:
+      p.flash_price != null && p.flash_ends_at
+        ? { stock: p.flash_stock ?? p.stock, endsAt: p.flash_ends_at }
+        : null,
+    soldCount: String(p.sold_count || "0"),
     images: p.images?.length
       ? p.images.map((img: any) => img.url)
       : p.thumbnail_url
@@ -257,8 +269,6 @@ const fetchProductBySlug = async (slug: string): Promise<Product> => {
     macro: p.macro_detail || { title: "", desc: "", image: "", specs: [] },
     benefits: p.benefits || [],
     dosage: p.dosage || [],
-    reviews: [],
-    related: [],
     waText: p.wa_message_template || `Halo, saya ingin memesan ${p.name}.`,
   };
 };
@@ -268,11 +278,11 @@ const fetchProductBySlug = async (slug: string): Promise<Product> => {
 const Breadcrumb = (props: { name: string }) => (
   <div class="pd-container">
     <div class="breadcrumb">
-      <a href="/">Beranda</a>
+      <A href="/">Beranda</A>
       <span class="material-symbols-outlined breadcrumb-chevron">
         chevron_right
       </span>
-      <a href="/shop">Shop</a>
+      <A href="/shop">Katalog</A>
       <span class="material-symbols-outlined breadcrumb-chevron">
         chevron_right
       </span>
@@ -285,9 +295,10 @@ const Gallery = (props: {
   images: string[];
   certs: string[];
   id: string;
+  name: string;
   forcedImage?: () => string | undefined;
 }) => {
-  const [activeImg, setActiveImg] = createSignal(props.images[0]);
+  const [activeImg, setActiveImg] = createSignal(props.images[0] || "/home/logo.webp");
 
   // Saat warna dipilih di ProductInfo, paksa gambar utama ganti ke foto warna itu
   createEffect(() => {
@@ -298,20 +309,25 @@ const Gallery = (props: {
   return (
     <div class="pd-gallery-wrap">
       <div class="pd-main-img" style={{ "view-transition-name": `product-img-${props.id}` }}>
-        <img src={activeImg()} alt="Main Product" />
+        <img src={activeImg()} alt={props.name} classList={{ "pd-main-placeholder": props.images.length === 0 }} />
       </div>
-      <div class="pd-thumb-col">
-        <For each={props.images}>
-          {(img) => (
-            <div
-              class={`pd-thumb ${activeImg() === img ? "active" : ""}`}
-              onClick={() => setActiveImg(img)}
-            >
-              <img src={img} alt="Thumb" class="pd-thumb-img" />
-            </div>
-          )}
-        </For>
-      </div>
+      <Show when={props.images.length > 1}>
+        <div class="pd-thumb-col">
+          <For each={props.images}>
+            {(img, i) => (
+              <button
+                type="button"
+                class={`pd-thumb ${activeImg() === img ? "active" : ""}`}
+                aria-label={`Foto ${i() + 1} dari ${props.images.length}`}
+                aria-pressed={activeImg() === img}
+                onClick={() => setActiveImg(img)}
+              >
+                <img src={img} alt="" class="pd-thumb-img" loading="lazy" />
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <Show when={props.certs.length > 0}>
         <div class="cert-strip">
           <span class="pd-cert-label">Sertifikasi:</span>
@@ -324,18 +340,6 @@ const Gallery = (props: {
   );
 };
 
-// --- Imports for cart/auth ---
-import {
-  addToCart,
-  getMeCustomer,
-  getFavorites,
-  addFavorite,
-  removeFavoriteByProduct,
-  getFavoriteFolders,
-} from "~/lib/api";
-import { setShowLoginModal } from "~/lib/auth-store";
-import { refetchCartCount } from "~/lib/cart-store";
-
 const ProductInfo = (props: {
   product: Product;
   onAction: (msg: string) => void;
@@ -343,6 +347,13 @@ const ProductInfo = (props: {
 }) => {
   const navigate = useNavigate();
   const config = () => getCategoryConfig(props.product.category);
+  const soldOut = () => isSoldOut(props.product);
+  const flashLeft = useCountdown(() => props.product.flash?.endsAt);
+
+  const handleShare = async () => {
+    const note = await sharePage(props.product.name);
+    if (note) props.onAction(note);
+  };
 
   // Fashion (produk dengan data warna/ukuran terstruktur) pakai selector warna+ukuran
   // terpisah; produk lain (food_beverage/general, atau fashion lama tanpa data warna)
@@ -459,7 +470,7 @@ const ProductInfo = (props: {
         await addFavorite(props.product.id, folderName, variantLabel());
         props.onAction(`Ditambahkan ke folder "${folderName}"`);
       }
-      await checkFavoriteStatus();
+      await Promise.all([checkFavoriteStatus(), loadFavoriteIds(true)]);
     } catch (e: any) {
       props.onAction(`Gagal memperbarui favorit: ${e.message}`);
     }
@@ -474,33 +485,29 @@ const ProductInfo = (props: {
       await addFavorite(props.product.id, name, variantLabel());
       props.onAction(`Ditambahkan ke folder baru "${name}"`);
       setNewFolderName("");
-      await checkFavoriteStatus();
+      await Promise.all([checkFavoriteStatus(), loadFavoriteIds(true)]);
     } catch (e: any) {
       props.onAction(`Gagal membuat folder: ${e.message}`);
     }
   };
 
-  const ensureLoggedIn = async (): Promise<boolean> => {
-    const token = localStorage.getItem("customer_token");
-    if (!token) {
+  const isLoggedIn = () => {
+    if (localStorage.getItem("customer_token")) return true;
+    setShowLoginModal(true);
+    return false;
+  };
+
+  const reportCartError = (e: unknown) => {
+    if (isUnauthorized(e)) {
+      endSession();
       setShowLoginModal(true);
-      return false;
+      return;
     }
-    try {
-      const user = await getMeCustomer();
-      if (!user) {
-        setShowLoginModal(true);
-        return false;
-      }
-      return true;
-    } catch {
-      setShowLoginModal(true);
-      return false;
-    }
+    props.onAction(e instanceof Error ? e.message : "Gagal menambahkan ke keranjang. Coba lagi.");
   };
 
   const handleAddToCart = async () => {
-    if (!(await ensureLoggedIn())) return;
+    if (!isLoggedIn()) return;
     if (!validateVariantSelection()) return;
     setAdding(true);
     try {
@@ -509,23 +516,23 @@ const ProductInfo = (props: {
       props.onAction(
         `${props.product.name} berhasil ditambahkan ke keranjang!`,
       );
-    } catch (e: any) {
-      props.onAction(`Gagal menambahkan ke keranjang: ${e.message}`);
+    } catch (e) {
+      reportCartError(e);
     } finally {
       setAdding(false);
     }
   };
 
   const handleBuyNow = async () => {
-    if (!(await ensureLoggedIn())) return;
+    if (!isLoggedIn()) return;
     if (!validateVariantSelection()) return;
     setAdding(true);
     try {
       await addToCart(props.product.id, qty(), variantLabel());
       await refetchCartCount();
       navigate("/checkout");
-    } catch (e: any) {
-      props.onAction(`Gagal memproses pembelian: ${e.message}`);
+    } catch (e) {
+      reportCartError(e);
     } finally {
       setAdding(false);
     }
@@ -533,50 +540,33 @@ const ProductInfo = (props: {
 
   return (
     <div class="pd-info">
-      <span class="pd-label">{props.product.category.toUpperCase()}</span>
+      <span class="pd-label">{props.product.categoryName}</span>
       <h1 class="pd-title">{props.product.name}</h1>
       <Show when={props.product.subtitle}>
         <p class="pd-subtitle">{props.product.subtitle}</p>
       </Show>
 
-      <Show
-        when={
-          props.product.reviewsCount > 0 ||
-          (props.product.soldCount && props.product.soldCount !== "0")
-        }
-      >
+      <Show when={props.product.soldCount !== "0"}>
         <div class="rating-row">
-          <Show when={props.product.reviewsCount > 0}>
-            <div class="stars">
-              <For each={[1, 2, 3, 4, 5]}>
-                {() => (
-                  <span class="material-symbols-outlined star-icon-fill">
-                    star
-                  </span>
-                )}
-              </For>
-            </div>
-            <span class="rating-val">{props.product.rating}</span>
-            <span class="rating-count">
-              ({props.product.reviewsCount} ulasan)
-            </span>
-          </Show>
-          <Show
-            when={props.product.soldCount && props.product.soldCount !== "0"}
-          >
-            <span class="sold-pill">🔥 {props.product.soldCount} terjual</span>
-          </Show>
+          <span class="sold-pill">{props.product.soldCount} terjual</span>
         </div>
       </Show>
 
       <div class="pd-price-block">
+        <Show when={props.product.flash && flashLeft().total > 0}>
+          <p class="pd-flash">
+            <strong>Flash sale</strong>
+            <span>Berakhir dalam {formatCountdown(flashLeft())}</span>
+            <span>Sisa {props.product.flash!.stock}</span>
+          </p>
+        </Show>
         <Show when={props.product.originalPrice}>
-          <div class="pd-price-old">{props.product.originalPrice}</div>
+          <div class="pd-price-old">{formatCurrency(props.product.originalPrice!)}</div>
         </Show>
         <div class="pd-price-row">
-          <span class="pd-price">{props.product.price}</span>
+          <span class="pd-price">{formatCurrency(props.product.price)}</span>
           <Show when={props.product.discount}>
-            <span class="pd-discount-badge">{props.product.discount}</span>
+            <span class="pd-discount-badge">-{props.product.discount}%</span>
           </Show>
         </div>
       </div>
@@ -683,35 +673,55 @@ const ProductInfo = (props: {
         <div class="qty-row">
           <div class="qty-ctrl">
             <button
+              type="button"
               class="qty-btn"
-              onClick={() => setQty(Math.max(1, qty() - 1))}
+              aria-label="Kurangi jumlah"
+              disabled={qty() <= 1}
+              onClick={() => setQty(qty() - 1)}
             >
               −
             </button>
-            <div class="qty-num">{qty()}</div>
-            <button class="qty-btn" onClick={() => setQty(qty() + 1)}>
+            <div class="qty-num" aria-live="polite">{qty()}</div>
+            <button
+              type="button"
+              class="qty-btn"
+              aria-label="Tambah jumlah"
+              disabled={qty() >= props.product.stock}
+              onClick={() => setQty(qty() + 1)}
+            >
               +
             </button>
           </div>
-          <span class="pd-stock-label">Tersedia dalam stok</span>
+          <span class="pd-stock-label">
+            {soldOut()
+              ? "Stok habis"
+              : props.product.stock <= 15
+                ? `Tersisa ${props.product.stock}`
+                : "Tersedia dalam stok"}
+          </span>
         </div>
+        <Show when={props.product.flash && qty() > props.product.flash.stock}>
+          <p class="pd-stock-label" role="status">
+            Harga flash sale hanya untuk {props.product.flash!.stock} barang. Dengan jumlah ini berlaku harga normal.
+          </p>
+        </Show>
       </div>
 
       <div class="pd-actions pd-actions-row">
         <button
           class="btn-buy pd-cart-btn"
           onClick={handleAddToCart}
-          disabled={adding()}
+          disabled={adding() || soldOut()}
         >
           <span class="material-symbols-outlined">
             {adding() ? "sync" : "shopping_cart"}
           </span>
-          {adding() ? "Menambahkan..." : "Keranjang"}
+          {soldOut() ? "Stok habis" : adding() ? "Menambahkan..." : "Keranjang"}
         </button>
         <button
           class="btn-buy pd-buy-btn"
           onClick={handleBuyNow}
-          disabled={adding()}
+          disabled={adding() || soldOut()}
         >
           <span class="material-symbols-outlined">bolt</span>
           Beli Sekarang
@@ -719,10 +729,28 @@ const ProductInfo = (props: {
         <button
           class="pd-wishlist-btn"
           classList={{ favorited: isFavorited() }}
+          type="button"
+          aria-label="Simpan ke wishlist"
           onClick={handleFavoriteClick}
           disabled={loadingFav()}
         >
           <span class="material-symbols-outlined">favorite</span>
+        </button>
+      </div>
+
+      <div class="pd-contact-row">
+        <a
+          class="btn btn-wa"
+          href={waUrl(`${props.product.waText}\n${props.product.name}\n${SITE_URL}/product/${props.product.slug}`)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <MessageCircle size={18} aria-hidden="true" />
+          {soldOut() ? "Tanya stok" : "Pesan lewat WhatsApp"}
+        </a>
+        <button type="button" class="btn btn-outline" onClick={handleShare}>
+          <Share2 size={18} aria-hidden="true" />
+          Bagikan
         </button>
       </div>
 
@@ -735,6 +763,7 @@ const ProductInfo = (props: {
           >
             <button
               class="pd-modal-close"
+              aria-label="Tutup"
               onClick={() => setShowFavModal(false)}
             >
               <span class="material-symbols-outlined">close</span>
@@ -774,12 +803,13 @@ const ProductInfo = (props: {
               <input
                 type="text"
                 placeholder="Folder baru..."
+                aria-label="Nama folder baru"
                 value={newFolderName()}
                 onInput={(e) => setNewFolderName(e.currentTarget.value)}
                 required
                 class="pd-modal-input"
               />
-              <button type="submit" class="pd-modal-submit-btn">
+              <button type="submit" class="pd-modal-submit-btn" aria-label="Buat folder">
                 <span class="material-symbols-outlined">add</span>
               </button>
             </form>
@@ -794,12 +824,40 @@ const ProductInfo = (props: {
 
 export default function ProductDetail() {
   const params = useParams();
-  const location = useLocation();
-  const state = location.state as { fallbackImg?: string; fallbackId?: string } | undefined;
+  const [result] = createResource(() => decodeSegment(params.id), fetchProductBySlug);
 
-  const [product, setProduct] = createSignal<Product | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
+  return (
+    <div class="min-h-screen bg-white">
+      <Navbar />
+      <Show
+        when={result()?.product}
+        keyed
+        fallback={
+          <main class="pd-container pd-missing">
+            <Title>Produk Tidak Ditemukan | Aminah Jaya</Title>
+            <HttpStatusCode code={result()?.failed ? 503 : 404} />
+            <h1 class="pd-title">
+              {result()?.failed ? "Produk belum bisa dimuat" : "Produk tidak ditemukan"}
+            </h1>
+            <p class="pd-desc">
+              {result()?.failed
+                ? "Server sedang bermasalah. Muat ulang halaman ini sebentar lagi."
+                : "Produk ini sudah tidak dijual atau alamatnya salah."}
+            </p>
+            <A href="/shop" class="btn btn-primary">
+              Buka katalog
+            </A>
+          </main>
+        }
+      >
+        {(product) => <ProductView product={product} />}
+      </Show>
+      <Footer />
+    </div>
+  );
+}
+
+function ProductView(props: { product: Product }) {
   const [activeTab, setActiveTab] = createSignal("desc");
   const [showToast, setShowToast] = createSignal(false);
   const [toastMsg, setToastMsg] = createSignal("");
@@ -807,159 +865,102 @@ export default function ProductDetail() {
     string | undefined
   >(undefined);
 
+  const [catalog] = createResource(fetchCatalogProducts);
+  /** Dari kategori yang sama dulu, lalu produk lain sampai terisi empat. */
+  const related = () => {
+    const others = (catalog() || []).filter((p) => p.id !== props.product.id && !isSoldOut(p));
+    const same = (p: { category_name: string }) => p.category_name === props.product.categoryName;
+    return [...others.filter(same), ...others.filter((p) => !same(p))].slice(0, 4);
+  };
+
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const triggerToast = (msg: string) => {
+    clearTimeout(toastTimer);
     setToastMsg(msg);
     setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
+    toastTimer = setTimeout(() => setShowToast(false), 3000);
   };
+  onCleanup(() => clearTimeout(toastTimer));
 
   let mainRef: HTMLElement | undefined;
 
-  createEffect(() => {
-    if (!loading() && !error() && product()) {
-      requestAnimationFrame(() => {
-        if (!mainRef) return;
+  onMount(() => {
+    void loadFavoriteIds();
+    if (!mainRef || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-        // Hero Elements Stagger
-        const heroEls = mainRef.querySelectorAll(".breadcrumb, .pd-main-img, .pd-thumb, .cert-strip, .pd-info > *");
-        if (heroEls.length > 0) {
-          gsap.fromTo(
-            heroEls,
-            { opacity: 0, y: 30 },
-            { opacity: 1, y: 0, duration: 0.8, stagger: 0.05, ease: "power3.out", clearProps: "all" }
-          );
-        }
-
-        // Scroll Animations for Sections
-        const sections = mainRef.querySelectorAll(".pd-section:not(.pd-section-hero)");
-        sections.forEach((section) => {
-          if (section.classList.contains("story-block")) {
-            const els = section.querySelectorAll(".story-content > *, .story-picture");
-            gsap.fromTo(
-              els,
-              { opacity: 0, y: 40 },
-              {
-                opacity: 1,
-                y: 0,
-                duration: 1,
-                stagger: 0.15,
-                ease: "power3.out",
-                scrollTrigger: {
-                  trigger: section,
-                  start: "top 80%",
-                  toggleActions: "play none none none"
-                },
-                clearProps: "all"
-              }
-            );
-          } else {
-            gsap.fromTo(
-              section,
-              { opacity: 0, y: 50 },
-              {
-                opacity: 1,
-                y: 0,
-                duration: 1,
-                ease: "power3.out",
-                scrollTrigger: {
-                  trigger: section,
-                  start: "top 85%",
-                  toggleActions: "play none none none"
-                },
-                clearProps: "all"
-              }
-            );
-          }
-        });
+    // Hanya bagian di bawah lipatan: isi paling atas sudah tampil dari server.
+    const motion = gsap.context(() => {
+      mainRef!.querySelectorAll(".pd-section:not(.pd-section-hero)").forEach((section) => {
+        const story = section.classList.contains("story-block");
+        gsap.fromTo(
+          story ? section.querySelectorAll(".story-content > *, .story-picture") : section,
+          { opacity: 0, y: 40 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 1,
+            stagger: story ? 0.15 : 0,
+            ease: "power3.out",
+            scrollTrigger: { trigger: section, start: "top 85%", toggleActions: "play none none none" },
+            clearProps: "all",
+          },
+        );
       });
-
-      onCleanup(() => {
-        ScrollTrigger.getAll().forEach(t => t.kill());
-      });
-    }
+    }, mainRef);
+    onCleanup(() => motion.revert());
   });
 
-  // Tab change animation
-  createEffect(() => {
-    // Track activeTab dependency
-    activeTab();
-    if (!loading() && !error() && product() && mainRef) {
-      requestAnimationFrame(() => {
-        const tabContentEls = mainRef!.querySelectorAll(".tab-content > div");
-        if (tabContentEls.length > 0) {
+  createEffect(
+    on(
+      activeTab,
+      () => {
+        const panels = mainRef?.querySelectorAll(".tab-content > div");
+        if (panels?.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           gsap.fromTo(
-            tabContentEls,
+            panels,
             { opacity: 0, y: 15 },
-            { opacity: 1, y: 0, duration: 0.4, ease: "power2.out", clearProps: "all" }
+            { opacity: 1, y: 0, duration: 0.4, ease: "power2.out", clearProps: "all" },
           );
         }
-      });
-    }
-  });
+      },
+      { defer: true },
+    ),
+  );
 
-  onMount(async () => {
-    try {
-      if (!params.id) throw new Error("ID Produk tidak valid.");
-      const data = await fetchProductBySlug(params.id);
-      setProduct(data);
-    } catch (err: any) {
-      setError(err.message || "Produk tidak ditemukan.");
-    } finally {
-      setLoading(false);
-    }
-  });
-
-  // Derived helper — only call inside Show when product() is not null
-  const config = () => getCategoryConfig(product()!.category);
+  const config = () => getCategoryConfig(props.product.category);
+  const summary = () =>
+    (props.product.subtitle || props.product.desc || `Beli ${props.product.name} di Aminah Jaya.`)
+      .replace(/\s+/g, " ")
+      .slice(0, 160);
 
   return (
-    <div class="min-h-screen bg-white">
-      <Navbar />
+    <>
+      <Title>{`${props.product.name} | Aminah Jaya`}</Title>
+      <Meta name="description" content={summary()} />
+      <Meta property="og:type" content="product" />
+      <Meta property="og:title" content={props.product.name} />
+      <Meta property="og:description" content={summary()} />
+      <Meta property="og:url" content={`${SITE_URL}/product/${props.product.slug}`} />
+      <Show when={props.product.images[0]}>
+        <Meta property="og:image" content={props.product.images[0]} />
+      </Show>
 
-      <Show
-        when={!loading() && !error()}
-        fallback={
-          <div class="pd-loading-container">
-            <Show when={state?.fallbackImg && state?.fallbackId}>
-              <div class="pd-container" style={{ "margin-top": "20px" }}>
-                <div class="pd-hero-grid" style={{ opacity: 0.8 }}>
-                  <div class="pd-gallery-wrap">
-                    <div class="pd-main-img" style={{ "view-transition-name": `product-img-${state!.fallbackId}` }}>
-                      <img src={state!.fallbackImg} alt="Loading..." />
-                    </div>
-                  </div>
-                  <div class="pd-info skeleton" style={{ height: "400px", "background-color": "var(--color-sand)", "border-radius": "16px" }}></div>
-                </div>
-              </div>
-            </Show>
-            <Show
-              when={error()}
-              fallback={
-                <Show when={!state?.fallbackImg}>
-                  <Loading message="Menyiapkan detail produk..." />
-                </Show>
-              }
-            >
-              <div class="pd-error-container">{error()}</div>
-            </Show>
-          </div>
-        }
-      >
         <main ref={mainRef}>
-          <Breadcrumb name={product()!.name} />
+          <Breadcrumb name={props.product.name} />
 
           {/* Hero: Gallery + Info */}
           <section class="pd-section pd-section-hero">
             <div class="pd-container">
               <div class="pd-hero-grid">
                 <Gallery
-                  images={product()!.images}
-                  certs={product()!.certifications}
-                  id={product()!.id}
+                  images={props.product.images}
+                  certs={props.product.certifications}
+                  id={props.product.id}
+                  name={props.product.name}
                   forcedImage={colorOverrideImage}
                 />
                 <ProductInfo
-                  product={product()!}
+                  product={props.product}
                   onAction={triggerToast}
                   onColorChange={setColorOverrideImage}
                 />
@@ -975,7 +976,7 @@ export default function ProductDetail() {
                     Deskripsi
                   </button>
 
-                  <Show when={product()!.ingredients.length > 0}>
+                  <Show when={props.product.ingredients.length > 0}>
                     <button
                       class={`tab-btn ${activeTab() === "ingred" ? "active" : ""}`}
                       onClick={() => setActiveTab("ingred")}
@@ -984,7 +985,7 @@ export default function ProductDetail() {
                     </button>
                   </Show>
 
-                  <Show when={product()!.howToUse.length > 0}>
+                  <Show when={props.product.howToUse.length > 0}>
                     <button
                       class={`tab-btn ${activeTab() === "how" ? "active" : ""}`}
                       onClick={() => setActiveTab("how")}
@@ -997,13 +998,13 @@ export default function ProductDetail() {
                 <div class="tab-content">
                   <Show when={activeTab() === "desc"}>
                     <div class="pd-desc pd-desc-limited">
-                      <p>{product()!.desc}</p>
+                      <p class="pd-desc-text">{props.product.desc || "Belum ada deskripsi untuk produk ini."}</p>
                     </div>
                   </Show>
 
                   <Show when={activeTab() === "ingred"}>
                     <div class="spec-list">
-                      <For each={product()!.ingredients}>
+                      <For each={props.product.ingredients}>
                         {(item) => (
                           <div class="spec-item spec-item-sand">
                             <div class="spec-icon spec-icon-white">
@@ -1021,7 +1022,7 @@ export default function ProductDetail() {
 
                   <Show when={activeTab() === "how"}>
                     <div class="spec-list">
-                      <For each={product()!.howToUse}>
+                      <For each={props.product.howToUse}>
                         {(item) => (
                           <div class="spec-item spec-item-centered">
                             <div class="spec-icon spec-icon-step">
@@ -1039,7 +1040,7 @@ export default function ProductDetail() {
           </section>
 
           {/* Story Block */}
-          <Show when={product()!.story.image}>
+          <Show when={props.product.story.image}>
             <section class="story-block pd-section">
               <div class="pd-container">
                 <div class="story-grid">
@@ -1047,23 +1048,23 @@ export default function ProductDetail() {
                     <h2
                       class="pd-title"
                       innerHTML={applyReplaces(
-                        product()!.story.heading,
+                        props.product.story.heading,
                         config().storyHeadingReplace,
                       )}
                     />
-                    <p class="story-subheading">{product()!.story.subheading}</p>
+                    <p class="story-subheading">{props.product.story.subheading}</p>
                   </div>
                   <picture class="story-picture">
-                    <Show when={product()!.story.image_mobile}>
+                    <Show when={props.product.story.image_mobile}>
                       <source
                         media="(max-width: 768px)"
-                        srcset={product()!.story.image_mobile}
+                        srcset={props.product.story.image_mobile}
                       />
                     </Show>
                     <img
                       class="story-img"
-                      src={product()!.story.image}
-                      alt="Story"
+                      src={props.product.story.image}
+                      alt=""
                     />
                   </picture>
                 </div>
@@ -1072,15 +1073,15 @@ export default function ProductDetail() {
           </Show>
 
           {/* Macro Detail Block */}
-          <Show when={product()!.macro.image || product()!.macro.title}>
+          <Show when={props.product.macro.image || props.product.macro.title}>
             <section class="pd-section">
               <div class="pd-container">
                 <div class="macro-grid">
-                  <Show when={product()!.macro.image}>
+                  <Show when={props.product.macro.image}>
                     <div class="macro-img-wrap">
                       <img
-                        src={product()!.macro.image}
-                        alt="Macro"
+                        src={props.product.macro.image}
+                        alt=""
                         class="macro-img-inner"
                       />
                     </div>
@@ -1090,16 +1091,16 @@ export default function ProductDetail() {
                     <h2
                       class="pd-title"
                       innerHTML={applyReplaces(
-                        product()!.macro.title,
+                        props.product.macro.title,
                         config().macroTitleReplace,
                       )}
                     />
                     <p class="pd-desc pd-desc-margin">
-                      {product()!.macro.desc}
+                      {props.product.macro.desc}
                     </p>
-                    <Show when={product()!.macro.specs.length > 0}>
+                    <Show when={props.product.macro.specs.length > 0}>
                       <div class="spec-list">
-                        <For each={product()!.macro.specs}>
+                        <For each={props.product.macro.specs}>
                           {(spec) => (
                             <div class="spec-item">
                               <div class="spec-icon">{spec.icon}</div>
@@ -1119,7 +1120,7 @@ export default function ProductDetail() {
           </Show>
 
           {/* Benefits Grid */}
-          <Show when={product()!.benefits.length > 0}>
+          <Show when={props.product.benefits.length > 0}>
             <section class="pd-section pd-section-benefits">
               <div class="pd-container">
                 <div class="pd-benefits-header">
@@ -1127,7 +1128,7 @@ export default function ProductDetail() {
                   <h2 class="pd-title">Manfaat Produk Ini</h2>
                 </div>
                 <div class="feat-grid">
-                  <For each={product()!.benefits}>
+                  <For each={props.product.benefits}>
                     {(item) => (
                       <div class="feat-card">
                         <div class="feat-icon">{item.icon}</div>
@@ -1141,7 +1142,7 @@ export default function ProductDetail() {
           </Show>
 
           {/* Dynamic Table: Dosage / Size Chart */}
-          <Show when={product()!.dosage.length > 0}>
+          <Show when={props.product.dosage.length > 0}>
             <section class="pd-section">
               <div class="pd-container">
                 <h2 class="pd-title">{config().tableTitle}</h2>
@@ -1156,7 +1157,7 @@ export default function ProductDetail() {
                       </tr>
                     </thead>
                     <tbody>
-                      <For each={product()!.dosage}>
+                      <For each={props.product.dosage}>
                         {(row) => (
                           <tr>
                             <td>
@@ -1175,120 +1176,26 @@ export default function ProductDetail() {
             </section>
           </Show>
 
-          {/* Reviews */}
-          <Show when={product()!.reviewsCount > 0}>
-            <section class="pd-section pd-section-reviews">
-              <div class="pd-container">
-                <h2 class="pd-title">Ulasan Pembeli</h2>
-                <div class="review-summary">
-                  <div class="pd-review-summary-col">
-                    <div class="score-big">{product()!.rating}</div>
-                    <div class="stars stars-centered">
-                      <For each={[1, 2, 3, 4, 5]}>
-                        {() => (
-                          <span class="material-symbols-outlined star-icon-fill">
-                            star
-                          </span>
-                        )}
-                      </For>
-                    </div>
-                    <div class="pd-review-total">
-                      dari {product()!.reviewsCount} ulasan
-                    </div>
-                  </div>
-                  <div class="review-bars">
-                    <div class="bar-row">
-                      <span class="bar-label">5★</span>
-                      <div class="bar-track">
-                        <div class="bar-fill" style="width: 88%;" />
-                      </div>
-                      <span class="pd-review-bar-percent">88%</span>
-                    </div>
-                    <div class="bar-row">
-                      <span class="bar-label">4★</span>
-                      <div class="bar-track">
-                        <div class="bar-fill" style="width: 9%;" />
-                      </div>
-                      <span class="pd-review-bar-percent">9%</span>
-                    </div>
-                    <div class="bar-row">
-                      <span class="bar-label">3★</span>
-                      <div class="bar-track">
-                        <div class="bar-fill" style="width: 2%;" />
-                      </div>
-                      <span class="pd-review-bar-percent">2%</span>
-                    </div>
-                  </div>
-                </div>
-
-                <Show when={product()!.reviews.length > 0}>
-                  <div class="pd-reviews-grid">
-                    <For each={product()!.reviews}>
-                      {(review) => (
-                        <div class="pd-review-card">
-                          <div class="pd-review-user-row">
-                            <div class="pd-review-avatar">{review.avatar}</div>
-                            <div>
-                              <div class="pd-review-user-name">
-                                {review.name}
-                              </div>
-                              <div class="pd-review-user-date">
-                                {review.date} · Verified Buyer
-                              </div>
-                            </div>
-                          </div>
-                          <p class="pd-review-text">"{review.text}"</p>
-                          <div class="pd-review-tag">{review.tag}</div>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </section>
-          </Show>
-
           {/* Related Products */}
-          <Show when={product()!.related.length > 0}>
+          <Show when={related().length > 0}>
             <section class="pd-section">
               <div class="pd-container">
-                <h2 class="pd-title pd-title-related">Produk Terkait</h2>
-                <div class="related-grid">
-                  <For each={product()!.related}>
-                    {(item) => (
-                      <div class="related-card">
-                        <div class="related-img">
-                          <img src={item.image} alt={item.name} />
-                        </div>
-                        <div class="related-body">
-                          <div class="related-name">{item.name}</div>
-                          <div class="related-price">{item.price}</div>
-                          <div class="pd-related-rating">
-                            <span class="material-symbols-outlined pd-related-star">
-                              star
-                            </span>
-                            {item.rating}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </For>
+                <h2 class="pd-title pd-title-related">Produk Lainnya</h2>
+                <div class="hm-product-grid">
+                  <For each={related()}>{(item) => <ProductCard product={item} />}</For>
                 </div>
               </div>
             </section>
           </Show>
-
-          <Footer />
         </main>
-      </Show>
 
       {/* Toast */}
-      <div class={`toast ${showToast() ? "show" : ""}`}>
+      <div class={`toast ${showToast() ? "show" : ""}`} role="status">
         <div class="toast-inner">
-          <span class="material-symbols-outlined">check_circle</span>
+          <span class="material-symbols-outlined" aria-hidden="true">info</span>
           {toastMsg()}
         </div>
       </div>
-    </div>
+    </>
   );
 }

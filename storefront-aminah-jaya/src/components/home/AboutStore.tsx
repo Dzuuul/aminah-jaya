@@ -1,7 +1,9 @@
+import { Dynamic } from "solid-js/web";
 import { MapPin, Clock, MessageCircle } from "lucide-solid";
 import { STORE_ADDRESS, STORE_HOURS, WA_DISPLAY, WA_HELP_URL } from "~/lib/store-info";
 
-export default function AboutStore() {
+/** `level` 1 saat menjadi isi utama halaman Tentang. */
+export default function AboutStore(props: { level?: 1 | 2 }) {
   return (
     <section class="hm-section hm-about" id="tentang" aria-labelledby="tentang-title">
       <div class="container hm-about__inner">
@@ -17,9 +19,9 @@ export default function AboutStore() {
         </figure>
 
         <div class="hm-about__copy">
-          <h2 class="hm-head__title" id="tentang-title">
+          <Dynamic component={props.level === 1 ? "h1" : "h2"} class="hm-head__title" id="tentang-title">
             Toko keluarga dari Kediri
-          </h2>
+          </Dynamic>
           <p>
             Aminah Jaya menyediakan produk kesehatan, busana muslim, dan perlengkapan
             harian untuk keluarga. Setiap produk kami periksa dulu sebelum masuk etalase,

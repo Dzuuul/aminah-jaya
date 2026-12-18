@@ -171,6 +171,11 @@ pub struct Product {
     pub bpom_number: Option<String>,
     pub net_weight: Option<String>,
     pub expiry_info: Option<String>,
+    pub created_at: DateTime<Utc>,
+    // Flash sale yang sedang berjalan untuk produk ini (lihat `FLASH_SALE_JOIN`)
+    pub flash_price: Option<f64>,
+    pub flash_stock: Option<i32>,
+    pub flash_ends_at: Option<DateTime<Utc>>,
     #[sqlx(skip)]
     pub images: Vec<ProductImage>,     // Full gallery
 }
@@ -273,6 +278,24 @@ pub struct Order {
     pub ordered_at: DateTime<Utc>,
     #[sqlx(skip)]
     pub items: Vec<AdminOrderItem>,   // rincian lengkap per item, diisi manual di get_order
+    /// Pengiriman, hanya diisi di get_order (null di daftar pesanan).
+    #[sqlx(skip)]
+    pub shipping: Option<OrderShipping>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow)]
+pub struct OrderShipping {
+    /// "nama penerima | no HP | alamat", seperti yang dikirim halaman checkout.
+    pub address: Option<String>,
+    pub city: Option<String>,
+    pub province: Option<String>,
+    pub postal_code: Option<String>,
+    pub courier: Option<String>,
+    pub courier_service: Option<String>,
+    pub tracking_number: Option<String>,
+    pub cost: f64,
+    pub notes: Option<String>,
+    pub payment_method: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow)]
@@ -289,6 +312,9 @@ pub struct AdminOrderItem {
 #[derive(Debug, Deserialize)]
 pub struct UpdateOrderStatusPayload {
     pub status: String,
+    /// Opsional: nomor resi dan nama kurir, dilihat customer di halaman pesanannya.
+    pub tracking_number: Option<String>,
+    pub courier: Option<String>,
 }
 
 // ── Customers (mapped from contacts table) ─────────────────────────────────
@@ -365,6 +391,7 @@ pub struct FlashSaleItem {
     pub sort_order: i32,
     // Joined fields
     pub product_name: String,
+    pub product_slug: String,
     pub product_thumbnail: Option<String>,
     pub original_price: f64,
 }
@@ -406,6 +433,8 @@ pub struct Blog {
     pub cta_product_name: Option<String>,
     #[sqlx(default)]
     pub cta_product_price: Option<f64>,
+    #[sqlx(default)]
+    pub cta_product_slug: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -608,16 +637,17 @@ pub struct CartItem {
     pub variant_label: Option<String>,
     pub created_at: DateTime<Utc>,
     // Joined fields
-    #[sqlx(default)]
-    pub product_name: Option<String>,
-    #[sqlx(default)]
-    pub product_price: Option<f64>,
-    #[sqlx(default)]
+    pub product_name: String,
+    /// Harga yang benar-benar ditagih: harga flash sale kalau kuotanya cukup, selain itu harga normal.
+    pub product_price: f64,
+    pub product_regular_price: f64,
     pub product_thumbnail: Option<String>,
-    #[sqlx(default)]
-    pub product_slug: Option<String>,
-    #[sqlx(default)]
-    pub product_weight_gram: Option<i32>,
+    pub product_slug: String,
+    pub product_weight_gram: i32,
+    pub product_stock: i32,
+    /// `false` kalau produk sudah dihapus admin.
+    pub product_available: bool,
+    pub flash_sale_item_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]

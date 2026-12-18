@@ -1,8 +1,7 @@
 import { createSignal, Show, onMount, createEffect } from "solid-js";
-import { A, useNavigate } from "@solidjs/router";
+import { A } from "@solidjs/router";
 import { loginCustomer, googleLogin } from "~/lib/api";
-import { showLoginModal, setShowLoginModal, setCustomerProfile } from "~/lib/auth-store";
-import { refetchCartCount } from "~/lib/cart-store";
+import { showLoginModal, setShowLoginModal, startSession } from "~/lib/auth-store";
 
 export default function LoginModal() {
   const [step, setStep] = createSignal(1);
@@ -10,7 +9,6 @@ export default function LoginModal() {
   const [password, setPassword] = createSignal("");
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const navigate = useNavigate();
 
   const handleNext = (e: Event) => {
     e.preventDefault();
@@ -27,13 +25,8 @@ export default function LoginModal() {
     setLoading(true);
     setError(null);
     try {
-      const data = await loginCustomer({ identity: identity(), password: password() });
-      localStorage.setItem("customer_token", data.token);
-      localStorage.setItem("customer_profile", JSON.stringify(data.user));
-      setCustomerProfile(data.user);
-      setShowLoginModal(false);
-      // Fetch cart count immediately after login
-      refetchCartCount();
+      const data = await loginCustomer({ identity: identity().trim(), password: password() });
+      await startSession(data);
     } catch (err: any) {
       const errMsg = err.message || "";
       if (
@@ -64,12 +57,7 @@ export default function LoginModal() {
     setError(null);
     try {
       const data = await googleLogin(response.credential);
-      localStorage.setItem("customer_token", data.token);
-      localStorage.setItem("customer_profile", JSON.stringify(data.user));
-      setCustomerProfile(data.user);
-      setShowLoginModal(false);
-      // Fetch cart count immediately after Google login
-      refetchCartCount();
+      await startSession(data);
     } catch (err: any) {
       setError(err.message || "Gagal masuk dengan Google.");
     } finally {
@@ -117,7 +105,7 @@ export default function LoginModal() {
     <Show when={showLoginModal()}>
       <div class="modal-overlay" onClick={() => setShowLoginModal(false)}>
         <div class="modal-content auth-card modern" onClick={(e) => e.stopPropagation()}>
-          <button class="modal-close" onClick={() => setShowLoginModal(false)}>
+          <button class="modal-close" aria-label="Tutup" onClick={() => setShowLoginModal(false)}>
             <span class="material-symbols-outlined">close</span>
           </button>
           
@@ -147,7 +135,9 @@ export default function LoginModal() {
                 <input
                   type="text"
                   class="form-input-modern"
-                  placeholder="Nomor HP atau E-mail"
+                  placeholder="Nomor HP atau e-mail"
+                  aria-label="Nomor HP atau e-mail"
+                  autocomplete="username"
                   value={identity()}
                   onInput={(e) => setIdentity(e.currentTarget.value)}
                   required
@@ -172,12 +162,14 @@ export default function LoginModal() {
               </div>
               <div class="form-group modern">
                 <div class="form-label-row">
-                  <A href="/forgot-password" class="auth-link-sm" style="margin-bottom: 8px; color: var(--green-500); font-weight: 700;">Lupa kata sandi?</A>
+                  <A href="/forgot-password" onClick={() => setShowLoginModal(false)} class="auth-link-sm" style="margin-bottom: 8px; color: var(--green-500); font-weight: 700;">Lupa kata sandi?</A>
                 </div>
                 <input
                   type="password"
                   class="form-input-modern"
-                  placeholder="Kata Sandi"
+                  placeholder="Kata sandi"
+                  aria-label="Kata sandi"
+                  autocomplete="current-password"
                   value={password()}
                   onInput={(e) => setPassword(e.currentTarget.value)}
                   required

@@ -7,6 +7,7 @@ import {
   createEffect,
   createMemo,
 } from "solid-js";
+import { Title } from "@solidjs/meta";
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
 
 import {
@@ -16,6 +17,7 @@ import {
   getFavorites,
   removeFavorite,
   formatCurrency,
+  isUnauthorized,
   getCustomerAddresses,
   updateCustomerAddress,
   createCustomerAddress,
@@ -31,8 +33,9 @@ import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
 import Loading from "~/components/ui/Loading";
 import MapPicker from "~/components/MapPicker";
+import OrderCard from "~/components/OrderCard";
 
-import { setCustomerProfile } from "~/lib/auth-store";
+import { MIN_PASSWORD_LENGTH, endSession, setCustomerProfile } from "~/lib/auth-store";
 
 type ProfileTab = "profile" | "orders" | "wishlist" | "shipping";
 
@@ -50,6 +53,13 @@ export default function Profile() {
     createSignal<ProfileTab>("profile");
 
   const [isHydrated, setIsHydrated] = createSignal(false);
+  const [loadError, setLoadError] = createSignal("");
+
+  const toLogin = () =>
+    navigate(
+      `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+      { replace: true },
+    );
 
   // Profile form
   const [isEditingProfile, setIsEditingProfile] =
@@ -113,22 +123,6 @@ export default function Profile() {
   const [editIsDefault, setEditIsDefault] =
     createSignal(false);
 
-  const openPaymentInstruction = (orderNumber: string) => {
-    try {
-      const cached = localStorage.getItem(`duitku_payment_${orderNumber}`);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed.paymentUrl) {
-          window.location.href = parsed.paymentUrl;
-          return;
-        }
-      }
-      alert("Halaman pembayaran tidak ditemukan untuk pesanan ini. Jika Anda masih ingin membayar, silakan hubungi admin.");
-    } catch (e) {
-      alert("Gagal memuat instruksi pembayaran.");
-    }
-  };
-
   /*
    |--------------------------------------------------------------------------
    | RESOURCES
@@ -139,8 +133,19 @@ export default function Profile() {
     createResource(
       () => typeof window !== "undefined",
       async (isClient) => {
-        if (!isClient) return null;
-        return await getMeCustomer();
+        if (!isClient || !localStorage.getItem("customer_token")) return null;
+        try {
+          return await getMeCustomer();
+        } catch (err) {
+          if (isUnauthorized(err)) {
+            endSession();
+            toLogin();
+          } else {
+            console.error(err);
+            setLoadError("Data akun belum bisa dimuat. Muat ulang halaman ini.");
+          }
+          return null;
+        }
       },
     );
 
@@ -151,26 +156,32 @@ export default function Profile() {
     }));
 
   const [addresses, { refetch: refetchAddresses, mutate: mutateAddresses }] =
-    createResource(async () => {
-      try {
-        const data = await getCustomerAddresses();
-        return normalizeAddresses(data);
-      } catch (err) {
-        console.error(err);
-        return [];
-      }
-    });
+    // Hanya di browser: di server belum ada token, dan hasil kosongnya akan ikut terpakai.
+    createResource(
+      () => typeof window !== "undefined" && !!localStorage.getItem("customer_token"),
+      async () => {
+        try {
+          const data = await getCustomerAddresses();
+          return normalizeAddresses(data);
+        } catch (err) {
+          console.error(err);
+          return [];
+        }
+      },
+    );
 
   const [settingDefaultAddressId, setSettingDefaultAddressId] =
     createSignal<string | null>(null);
 
-  const [orders] = createResource(
-    () => activeTab() === "orders",
+  const [ordersError, setOrdersError] = createSignal("");
+  const [orders, { refetch: refetchOrders }] = createResource(
+    () => activeTab() === "orders" && !!profile(),
     async () => {
+      setOrdersError("");
       try {
         return await getCustomerOrders();
       } catch (err) {
-        console.error(err);
+        setOrdersError(err instanceof Error ? err.message : "Pesanan belum bisa dimuat.");
         return [];
       }
     },
@@ -236,7 +247,7 @@ export default function Profile() {
 
     setTimeout(() => {
       if (!localStorage.getItem("customer_token")) {
-        navigate("/");
+        toLogin();
       }
     }, 0);
   });
@@ -266,47 +277,6 @@ export default function Profile() {
     setShippingSuccess("");
   };
 
-  const formatOrderDate = (value: string) => {
-    try {
-      return new Intl.DateTimeFormat("id-ID", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(value));
-    } catch {
-      return value;
-    }
-  };
-
-  const getOrderStatusClass = (status: string) =>
-    (status || "pending").toLowerCase().replace(/\s+/g, "_");
-
-  const getOrderStatusLabel = (status: string) => {
-    const labels: Record<string, string> = {
-      pending: "Menunggu",
-      confirmed: "Dikonfirmasi",
-      processing: "Diproses",
-      shipped: "Dikirim",
-      delivered: "Selesai",
-      cancelled: "Dibatalkan",
-      refunded: "Dikembalikan",
-      expired: "Kadaluarsa",
-      failed: "Gagal",
-    };
-    return labels[getOrderStatusClass(status)] || status;
-  };
-
-  // Determines the label to display for an order, considering payment status for pending orders
-  const getOrderDisplayLabel = (order: any) => {
-    if (order.status === "pending") {
-      if (order.payment_status === "expired") return "Kadaluarsa";
-      if (order.payment_status === "failed") return "Gagal";
-    }
-    return getOrderStatusLabel(order.status);
-  };
-
   const buildAddressPayload = (): CreateCustomerAddressPayload => ({
     label: editShippingLabel().trim() || null,
     recipient_name: editReceiverName().trim(),
@@ -325,11 +295,7 @@ export default function Profile() {
    */
 
   const handleLogout = () => {
-    localStorage.removeItem("customer_token");
-    localStorage.removeItem("customer_profile");
-
-    setCustomerProfile(null);
-
+    endSession();
     navigate("/login");
   };
 
@@ -368,6 +334,12 @@ export default function Profile() {
       return;
     }
 
+    const newPassword = editPassword().trim();
+    if (newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
+      setProfileError(`Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter`);
+      return;
+    }
+
     setSavingProfile(true);
 
     setProfileError("");
@@ -378,7 +350,7 @@ export default function Profile() {
         name: editName().trim(),
         phone: editPhone().trim() || null,
         email: editEmail().trim(),
-        password: editPassword().trim() || null,
+        password: newPassword || null,
       };
 
       const updated = await updateCustomerProfile(payload);
@@ -619,6 +591,7 @@ export default function Profile() {
 
   return (
     <div class="min-h-screen bg-[#f8f9fa]">
+      <Title>Akun Saya | Aminah Jaya</Title>
       <Navbar />
 
       <main class="profile-page-container">
@@ -638,6 +611,9 @@ export default function Profile() {
               </div>
             }
           >
+            <Show when={loadError()}>
+              <div class="profile-alert-error" role="alert">{loadError()}</div>
+            </Show>
             <div class="profile-content">
               {/* SIDEBAR */}
               <div class="profile-sidebar">
@@ -655,9 +631,6 @@ export default function Profile() {
                       {profile()?.email}
                     </p>
 
-                    <div class="user-badge-premium">
-                      Member Gold
-                    </div>
                   </div>
                 </div>
 
@@ -808,7 +781,7 @@ export default function Profile() {
                           </div>
 
                           <div class="profile-form-group">
-                            <label>Password Baru (Opsional)</label>
+                            <label>Kata Sandi Baru (Opsional)</label>
                             <input
                               type="password"
                               class="profile-input"
@@ -816,6 +789,7 @@ export default function Profile() {
                               onInput={(e) =>
                                 setEditPassword(e.currentTarget.value)
                               }
+                              autocomplete="new-password"
                               placeholder="Kosongkan jika tidak diubah"
                             />
                           </div>
@@ -879,7 +853,7 @@ export default function Profile() {
                     </h3>
 
                     <Show
-                      when={!orders.loading}
+                      when={!orders.loading || orders()}
                       fallback={
                         <Loading message="Memuat pesanan..." />
                       }
@@ -888,81 +862,34 @@ export default function Profile() {
                         when={(orders() || []).length > 0}
                         fallback={
                           <div class="empty-state-small">
-                            <span class="material-symbols-outlined">
+                            <span class="material-symbols-outlined" aria-hidden="true">
                               shopping_bag
                             </span>
-                            <p>Belum ada pesanan.</p>
+                            <Show
+                              when={!ordersError()}
+                              fallback={
+                                <>
+                                  <p role="alert">{ordersError()}</p>
+                                  <button type="button" class="profile-btn-secondary" onClick={() => refetchOrders()}>
+                                    Coba lagi
+                                  </button>
+                                </>
+                              }
+                            >
+                              <p>Belum ada pesanan.</p>
+                              <A href="/shop" class="profile-btn-primary">Mulai belanja</A>
+                            </Show>
                           </div>
                         }
                       >
                         <div class="profile-orders-list">
                           <For each={orders() || []}>
-                            {(order: any) => (
-                              <div class="profile-order-card">
-                                <div class="profile-order-header">
-                                  <div>
-                                    <div class="profile-order-num">
-                                      #{order.order_number}
-                                    </div>
-                                    <div class="profile-order-date">
-                                      {formatOrderDate(
-                                        order.ordered_at,
-                                      )}
-                                    </div>
-                                  </div>
-                                  <span
-                                    class={`profile-order-badge ${getOrderStatusClass(order.status)}`}
-                                  >
-                                    {getOrderDisplayLabel(order)}
-                                  </span>
-                                </div>
-
-                                <div class="profile-order-items">
-                                  <For each={order.items || []}>
-                                    {(item: any) => (
-                                      <div class="profile-order-item">
-                                        <span class="profile-order-item-qty">
-                                          {item.quantity}x
-                                        </span>
-                                        <span class="profile-order-item-name">
-                                          {item.product_name}
-                                          {item.variant_label
-                                            ? ` (${item.variant_label})`
-                                            : ""}
-                                        </span>
-                                        <span class="profile-order-item-price">
-                                          {formatCurrency(
-                                            item.subtotal,
-                                          )}
-                                        </span>
-                                      </div>
-                                    )}
-                                  </For>
-                                </div>
-
-                                <div class="profile-order-footer" style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}>
-                                  <div>
-                                    <span class="profile-order-total-label" style={{ display: "block" }}>
-                                      Total Pembayaran
-                                    </span>
-                                    <span class="profile-order-total-price" style={{ display: "block", "font-weight": "bold", "font-size": "16px", color: "#e11d48" }}>
-                                      {formatCurrency(
-                                        order.grand_total,
-                                      )}
-                                    </span>
-                                  </div>
-                                  <Show when={order.status === "pending" && order.payment_status !== "expired" && order.payment_status !== "failed"}>
-                                    <button
-                                      type="button"
-                                      class="profile-btn-primary"
-                                      style={{ padding: "8px 16px", "font-size": "14px", "border-radius": "8px", "background-color": "#e11d48" }}
-                                      onClick={() => openPaymentInstruction(order.order_number)}
-                                    >
-                                      Bayar Sekarang
-                                    </button>
-                                  </Show>
-                                </div>
-                              </div>
+                            {(order) => (
+                              <OrderCard
+                                order={order}
+                                open={searchParams.order === order.order_number}
+                                onChanged={() => refetchOrders()}
+                              />
                             )}
                           </For>
                         </div>

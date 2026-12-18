@@ -1,64 +1,55 @@
-import { For, Show, createResource, createSignal } from "solid-js";
-import { useSearchParams } from "@solidjs/router";
-import { formatCurrency, getOrderByNumber } from "~/lib/api";
+import { Show, createResource, createSignal } from "solid-js";
+import { Title } from "@solidjs/meta";
+import { A, useSearchParams } from "@solidjs/router";
+import { formatCurrency, getOrderByNumber, isUnauthorized, type CustomerOrder } from "~/lib/api";
+import { awaitsPayment, courierLabel, orderHelpUrl, paymentMethodLabel } from "~/lib/orders";
 import Navbar from "~/components/Navbar";
 import Footer from "~/components/Footer";
+import Loading from "~/components/ui/Loading";
+
+type OrderResult = { order?: CustomerOrder; error?: string };
 
 export default function SuccessPage() {
-  const [searchParams] = useSearchParams();
-  
-  const getParam = (key: string): string => {
-    const val = searchParams[key];
-    if (!val) return "";
-    return Array.isArray(val) ? val[0] : val;
-  };
-  
-  const orderNumber = () => {
-    const on = getParam("order_number");
-    return on || false;
-  };
+  const [params] = useSearchParams<{ order_number?: string; payment_failed?: string }>();
 
-  const [order, { refetch }] = createResource<any, string>(
-    orderNumber, 
-    getOrderByNumber
+  // Pesanan hanya bisa dibaca pemiliknya, jadi dimuat di browser (token ada di localStorage).
+  const [result, { refetch }] = createResource(
+    () => typeof window !== "undefined" && params.order_number,
+    async (orderNumber): Promise<OrderResult> => {
+      try {
+        return { order: await getOrderByNumber(orderNumber) };
+      } catch (e) {
+        return {
+          error: isUnauthorized(e)
+            ? "Masuk ke akun Anda untuk melihat pesanan ini."
+            : e instanceof Error
+              ? e.message
+              : "Pesanan belum bisa dimuat.",
+        };
+      }
+    },
   );
-
-  const [isRefreshing, setIsRefreshing] = createSignal(false);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const order = () => result.latest?.order;
+  const unpaid = () => !!order() && awaitsPayment(order()!);
+  const cancelled = () => ["cancelled", "refunded"].includes(order()?.status || "");
+  const orderHref = () => `/profile?tab=orders&order=${encodeURIComponent(params.order_number || "")}`;
 
   const handleRefresh = async () => {
-    setIsRefreshing(true);
+    setRefreshing(true);
     await refetch();
-    setTimeout(() => setIsRefreshing(false), 500);
+    setRefreshing(false);
   };
 
-  const paymentMethodName = () => {
-    const pm = order()?.payment_method || getParam("payment_method");
-    if (pm === "cod") return "Cash on Delivery (COD)";
-    if (pm === "qris") return "QRIS / E-Wallet";
-    if (pm === "transfer") return "Bank Transfer";
-    return "Metode Pembayaran";
-  };
-  
-  const grandTotal = () => {
-    if (order()) return formatCurrency(order().grand_total);
-    return formatCurrency(Number(getParam("amount") || 0));
-  };
-  
-  const shippingType = () => getParam("shipping") === "exp" ? "1-2 Hari Kerja (Ekspres)" : "2-5 Hari Kerja (Standar)";
-  
-  const isPaidOrCod = () => {
-    if (!order()) return true; // Fallback jika tidak ada data order
-    const pm = order()?.payment_method || getParam("payment_method");
-    if (pm === "cod") return true;
-    return order()?.payment_status === "paid" || order()?.payment_status === "success";
-  };
+  const heading = () =>
+    cancelled() ? "Pesanan Dibatalkan" : unpaid() ? "Menunggu Pembayaran" : "Pesanan Berhasil Dibuat";
 
   return (
     <>
+      <Title>Status Pesanan | Aminah Jaya</Title>
       <Navbar />
       <main class="cart-page">
         <div class="container">
-          {/* Progress Steps */}
           <div class="cart-steps">
             <div class="step">
               <span class="step-num">1</span>
@@ -76,99 +67,97 @@ export default function SuccessPage() {
             </div>
           </div>
 
-          <Show
-            when={!order.loading}
-            fallback={
-              <div class="success-card" style={{ padding: "100px 0", "text-align": "center" }}>
-                <div class="loader" style={{ margin: "0 auto 20px", width: "40px", height: "40px", "border-radius": "50%", border: "4px solid #f3f3f3", "border-top": "4px solid #10b981", animation: "spin 1s linear infinite" }}></div>
-                <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-                <p>Memeriksa status pembayaran...</p>
-              </div>
-            }
-          >
-            <Show
-              when={isPaidOrCod()}
-              fallback={
-                <div class="success-card pending-card">
-                  <div class="success-icon-wrapper" style={{ "background": "#fef3c7", "color": "#d97706" }}>
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <polyline points="12 6 12 12 16 14"></polyline>
-                    </svg>
-                  </div>
-                  <h1 class="success-title">Menunggu Pembayaran</h1>
-                  <p class="success-subtitle">Pembayaran Anda untuk pesanan <strong>{orderNumber()}</strong> belum kami terima atau masih diproses.</p>
-                  
-                  <div class="order-details-card" style={{ "margin-top": "20px" }}>
-                    <div class="order-details-row">
-                      <span class="order-details-label">Total Tagihan</span>
-                      <span class="order-details-value">{grandTotal()}</span>
+          <div class="success-card" classList={{ "pending-card": unpaid() }}>
+            <Show when={order()} fallback={
+              <Show
+                when={params.order_number && !result.latest?.error}
+                fallback={
+                  <>
+                    <h1 class="success-title">Pesanan tidak bisa ditampilkan</h1>
+                    <p class="success-subtitle" role="alert">
+                      {result.latest?.error || "Nomor pesanan tidak ada di alamat halaman ini."}
+                    </p>
+                    <div class="success-actions">
+                      <A href="/profile?tab=orders" class="btn btn-primary">Lihat pesanan saya</A>
+                      <A href="/" class="btn btn-outline">Beranda</A>
                     </div>
-                  </div>
+                  </>
+                }
+              >
+                <Loading message="Memeriksa pesanan..." />
+              </Show>
+            }>
+              <div
+                class="success-icon-wrapper"
+                style={unpaid() || cancelled() ? { background: "#fef3c7", color: "#b45309" } : undefined}
+                aria-hidden="true"
+              >
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                  <Show
+                    when={unpaid() || cancelled()}
+                    fallback={<polyline points="20 6 9 17 4 12"></polyline>}
+                  >
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                  </Show>
+                </svg>
+              </div>
+              <h1 class="success-title">{heading()}</h1>
+              <p class="success-subtitle">
+                <Show when={!cancelled()} fallback="Pesanan ini sudah dibatalkan dan tidak perlu dibayar.">
+                  <Show
+                    when={unpaid()}
+                    fallback="Terima kasih sudah berbelanja di Aminah Jaya. Pesanan Anda kami siapkan."
+                  >
+                    {params.payment_failed
+                      ? "Pesanan Anda sudah tersimpan, tetapi halaman pembayarannya gagal dibuka. Hubungi kami untuk menyelesaikan pembayaran, tidak perlu memesan ulang."
+                      : "Pesanan Anda sudah tersimpan. Kami kemas setelah pembayaran diterima."}
+                  </Show>
+                </Show>
+              </p>
 
-                  <div class="success-actions" style={{ "margin-top": "30px", "display": "flex", "gap": "1rem", "justify-content": "center", "flex-wrap": "wrap" }}>
-                    <button class="btn btn-outline" onClick={handleRefresh} disabled={isRefreshing()}>
-                      {isRefreshing() ? "Mengecek..." : "Cek Status Terkini"}
-                    </button>
-                    <a href="/profile/orders" class="btn btn-primary">
-                      Ke Daftar Pesanan (Bayar Ulang)
-                    </a>
+              <div class="order-details-card">
+                <div class="order-details-row">
+                  <span class="order-details-label">Nomor Pesanan</span>
+                  <span class="order-details-value">{order()!.order_number}</span>
+                </div>
+                <div class="order-details-row">
+                  <span class="order-details-label">Metode Pembayaran</span>
+                  <span class="order-details-value">{paymentMethodLabel(order()!.payment_method)}</span>
+                </div>
+                <div class="order-details-row">
+                  <span class="order-details-label">Total Pembayaran</span>
+                  <span class="order-details-value">{formatCurrency(order()!.grand_total)}</span>
+                </div>
+                <Show when={courierLabel(order()!)}>
+                  <div class="order-details-row">
+                    <span class="order-details-label">Kurir</span>
+                    <span class="order-details-value">{courierLabel(order()!)}</span>
                   </div>
-                </div>
-              }
-            >
-              <div class="success-card">
-                <div class="success-icon-wrapper">
-                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                </div>
-                <h1 class="success-title">Pesanan Berhasil!</h1>
-                <p class="success-subtitle">Terima kasih telah berbelanja di Aminah Jaya. Pesanan Anda sedang kami proses.</p>
+                </Show>
+              </div>
 
-                <div style={{ "margin-bottom": "40px" }}>
-                  <p style={{ "font-size": "0.9rem", "font-weight": "600", "margin-bottom": "10px" }}>Berikan ulasan pengalaman belanja Anda:</p>
-                  <div style={{ "display": "flex", "gap": "8px", "justify-content": "center", "color": "#fbbf24" }}>
-                    <For each={[1, 2, 3, 4, 5]}>
-                      {() => (
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-                          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
-                        </svg>
-                      )}
-                    </For>
-                  </div>
-                </div>
-
-                <div class="order-details-card">
-                  <div class="order-details-row">
-                    <span class="order-details-label">Nomor Pesanan</span>
-                    <span class="order-details-value">{orderNumber() || "AJ-ORDER"}</span>
-                  </div>
-                  <div class="order-details-row">
-                    <span class="order-details-label">Metode Pembayaran</span>
-                    <span class="order-details-value">{paymentMethodName()}</span>
-                  </div>
-                  <div class="order-details-row">
-                    <span class="order-details-label">Total Pembayaran</span>
-                    <span class="order-details-value">{grandTotal()}</span>
-                  </div>
-                  <div class="order-details-row">
-                    <span class="order-details-label">Estimasi Pengiriman</span>
-                    <span class="order-details-value">{shippingType()}</span>
-                  </div>
-                </div>
-
-                <div class="success-actions">
-                  <a href="/" class="btn btn-primary">
-                    Beranda
+              <div class="success-actions">
+                <A href={orderHref()} class="btn btn-primary">Lihat pesanan</A>
+                <Show
+                  when={unpaid()}
+                  fallback={<A href="/shop" class="btn btn-outline">Lanjut belanja</A>}
+                >
+                  <a
+                    class="btn btn-wa"
+                    href={orderHelpUrl(order()!.order_number, "saya ingin membayar")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Bayar lewat WhatsApp
                   </a>
-                  <a href="/shop" class="btn btn-outline">
-                    Lihat Produk Lain
-                  </a>
-                </div>
+                  <button type="button" class="btn btn-outline" onClick={handleRefresh} disabled={refreshing()}>
+                    {refreshing() ? "Memeriksa..." : "Cek status pembayaran"}
+                  </button>
+                </Show>
               </div>
             </Show>
-          </Show>
+          </div>
         </div>
       </main>
       <Footer />

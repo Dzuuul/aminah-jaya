@@ -1,6 +1,8 @@
 // @refresh reload
 import { createHandler, StartServer } from "@solidjs/start/server";
 
+// "async": HTML dikirim utuh setelah data halaman siap. Saat di-stream, judul, meta, dan status 404
+// terkirim lebih dulu daripada datanya, sehingga mesin pencari dan pratinjau tautan mendapat isi yang salah.
 export default createHandler(() => (
   <StartServer
     document={({ assets, children, scripts }) => (
@@ -32,4 +34,4 @@ export default createHandler(() => (
       </html>
     )}
   />
-));
+), { mode: "async" });

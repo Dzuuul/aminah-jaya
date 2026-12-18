@@ -16,7 +16,7 @@ export default function ProductShowcase(props: {
 
   onMount(() => loadFavoriteIds());
 
-  const visible = () => (props.products || []).filter((p) => p.status !== "draft");
+  const visible = () => props.products || [];
 
   /** Tab hanya untuk kategori yang punya produk, urut sesuai kategori di CMS. */
   const tabs = createMemo(() => {

@@ -1302,3 +1302,19 @@
     font-family: "Courier New", monospace;
   }
 }
+
+.voucher-code-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+
+  .profile-input {
+    flex: 1;
+    min-width: 0;
+    text-transform: uppercase;
+  }
+
+  .profile-input::placeholder {
+    text-transform: none;
+  }
+}

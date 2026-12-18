@@ -34,7 +34,7 @@ fn extract_customer_id(headers: &HeaderMap) -> Result<Uuid, StatusCode> {
     Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::BAD_REQUEST)
 }
 
-fn compute_discount(coupon: &Coupon, subtotal: f64, shipping_cost: f64) -> f64 {
+pub fn compute_discount(coupon: &Coupon, subtotal: f64, shipping_cost: f64) -> f64 {
     let base = subtotal + shipping_cost;
     let mut amount = match coupon.discount_type.to_lowercase().as_str() {
         "percentage" => {
@@ -133,6 +133,7 @@ pub async fn list_available_coupons(
             FROM orders o
             WHERE o.customer_id = $1
               AND o.coupon_id = c.id
+              AND o.status != 'cancelled'
           )
         ORDER BY c.end_at ASC
         "#,
@@ -233,7 +234,7 @@ pub async fn validate_customer_coupon(
     }
 
     let already_used: bool = match sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM orders WHERE customer_id = $1 AND coupon_id = $2)",
+        "SELECT EXISTS(SELECT 1 FROM orders WHERE customer_id = $1 AND coupon_id = $2 AND status != 'cancelled')",
     )
     .bind(customer_id)
     .bind(coupon.id)

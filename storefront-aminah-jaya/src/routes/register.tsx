@@ -1,6 +1,8 @@
 import { createSignal, Show, onMount } from "solid-js";
-import { A, useNavigate } from "@solidjs/router";
-import { registerCustomer, googleLogin } from "~/lib/api";
+import { Title } from "@solidjs/meta";
+import { A, useNavigate, useSearchParams } from "@solidjs/router";
+import { registerCustomer, loginCustomer, googleLogin } from "~/lib/api";
+import { MIN_PASSWORD_LENGTH, safeRedirect, startSession } from "~/lib/auth-store";
 
 export default function Register() {
   const [step, setStep] = createSignal(1);
@@ -10,6 +12,10 @@ export default function Register() {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const redirectQuery = () =>
+    searchParams.redirect ? `?redirect=${encodeURIComponent(safeRedirect(searchParams.redirect))}` : "";
+  const goNext = () => navigate(safeRedirect(searchParams.redirect), { replace: true });
 
   const handleNext = (e: Event) => {
     e.preventDefault();
@@ -23,10 +29,13 @@ export default function Register() {
 
   const handleRegister = async (e: Event) => {
     e.preventDefault();
+    if (password().length < MIN_PASSWORD_LENGTH) {
+      setError(`Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      // Logic to determine if identity is email or phone
       const isEmail = identity().includes("@");
       await registerCustomer({
         name: name(),
@@ -34,9 +43,17 @@ export default function Register() {
         phone: !isEmail ? identity() : "",
         password: password()
       });
-      navigate("/login?registered=true");
     } catch (err: any) {
       setError(err.message || "Gagal mendaftar. Silakan coba lagi.");
+      setLoading(false);
+      return;
+    }
+    try {
+      await startSession(await loginCustomer({ identity: identity().trim(), password: password() }));
+      goNext();
+    } catch {
+      // Akunnya sudah jadi; yang gagal hanya masuk otomatis.
+      navigate(`/login?registered=1${redirectQuery().replace("?", "&")}`);
     } finally {
       setLoading(false);
     }
@@ -56,9 +73,8 @@ export default function Register() {
     setError(null);
     try {
       const data = await googleLogin(response.credential);
-      localStorage.setItem("customer_token", data.token);
-      localStorage.setItem("customer_profile", JSON.stringify(data.user));
-      navigate("/profile");
+      await startSession(data);
+      goNext();
     } catch (err: any) {
       setError(err.message || "Gagal masuk dengan Google.");
     } finally {
@@ -89,6 +105,7 @@ export default function Register() {
 
   return (
     <div class="auth-layout">
+      <Title>Daftar Akun | Aminah Jaya</Title>
       <main class="auth-page">
         <div class="auth-container" style="max-width: 450px;">
           <div class="auth-card modern">
@@ -98,7 +115,7 @@ export default function Register() {
               </A>
               <h1 class="auth-title modern">Daftar Sekarang</h1>
               <p class="auth-subtitle modern">
-                Sudah punya akun Aminah Jaya? <A href="/login">Masuk</A>
+                Sudah punya akun Aminah Jaya? <A href={`/login${redirectQuery()}`}>Masuk</A>
               </p>
             </div>
 
@@ -121,12 +138,14 @@ export default function Register() {
                   <input
                     type="text"
                     class="form-input-modern"
-                    placeholder="Nomor HP atau E-mail"
+                    placeholder="Nomor HP atau e-mail"
+                    aria-label="Nomor HP atau e-mail"
+                    autocomplete="username"
                     value={identity()}
                     onInput={(e) => setIdentity(e.currentTarget.value)}
                     required
                   />
-                  <p class="form-hint-modern">Contoh: email@aminahjaya.com</p>
+                  <p class="form-hint-modern">Pakai e-mail supaya kata sandi bisa dipulihkan sendiri bila lupa.</p>
                 </div>
 
                 <button
@@ -150,7 +169,9 @@ export default function Register() {
                   <input
                     type="text"
                     class="form-input-modern"
-                    placeholder="Nama Lengkap"
+                    placeholder="Nama lengkap"
+                    aria-label="Nama lengkap"
+                    autocomplete="name"
                     value={name()}
                     onInput={(e) => setName(e.currentTarget.value)}
                     required
@@ -159,11 +180,15 @@ export default function Register() {
                   <input
                     type="password"
                     class="form-input-modern"
-                    placeholder="Kata Sandi"
+                    placeholder="Kata sandi"
+                    aria-label="Kata sandi"
+                    autocomplete="new-password"
+                    minlength={MIN_PASSWORD_LENGTH}
                     value={password()}
                     onInput={(e) => setPassword(e.currentTarget.value)}
                     required
                   />
+                  <p class="form-hint-modern">Minimal {MIN_PASSWORD_LENGTH} karakter.</p>
                 </div>
 
                 <button
@@ -178,7 +203,7 @@ export default function Register() {
 
             <div class="auth-tos-modern">
               Dengan mendaftar, saya menyetujui<br />
-              <A href="/terms">Syarat & Ketentuan</A> serta <A href="/privacy">Kebijakan Privasi Aminah Jaya</A>.
+              <A href="/syarat-ketentuan">Syarat & Ketentuan</A> serta <A href="/kebijakan-privasi">Kebijakan Privasi Aminah Jaya</A>.
             </div>
           </div>
         </div>

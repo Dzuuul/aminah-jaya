@@ -17,37 +17,8 @@ use crate::{
     },
     config::env::Config,
     models::response::ApiResponse,
+    security::require_internal_caller,
 };
-
-/// Endpoint yang membuat/mengonfirmasi order Biteship SUNGGUHAN (berbayar) atau membaca detail
-/// order — ini hanya boleh dipanggil server-ke-server oleh api-cms, bukan langsung dari browser.
-/// Verifikasi header `Authorization: Bearer {WEBHOOK_SECRET}` (secret sama yang dipakai untuk
-/// arah webhook Duitku) sebelum diteruskan ke Biteship.
-fn require_internal_caller(
-    headers: &HeaderMap,
-    config: &Config,
-) -> Result<(), (StatusCode, Json<ApiResponse<()>>)> {
-    let provided = match headers.get("Authorization").and_then(|h| h.to_str().ok()) {
-        Some(h) if h.starts_with("Bearer ") => &h[7..],
-        _ => {
-            return Err((
-                StatusCode::UNAUTHORIZED,
-                Json(ApiResponse::error("Unauthorized", None)),
-            ))
-        }
-    };
-
-    if config.webhook_secret.is_empty()
-        || !crate::security::constant_time_eq(provided.as_bytes(), config.webhook_secret.as_bytes())
-    {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            Json(ApiResponse::error("Unauthorized", None)),
-        ));
-    }
-
-    Ok(())
-}
 
 #[derive(Debug, Deserialize)]
 pub struct MapsAreasQuery {

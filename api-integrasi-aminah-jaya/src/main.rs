@@ -88,6 +88,10 @@ async fn main() {
         .route(
             "/shipping/tracking/:id",
             get(routes::shipping::get_biteship_tracking),
+        )
+        .route(
+            "/emails/password-reset",
+            post(routes::emails::send_password_reset),
         );
 
     let app = Router::new()
